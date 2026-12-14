@@ -172,3 +172,25 @@ def test_email_send_is_cancelled_without_confirmation(mail_config):
         confirm=lambda _question: False,
     )
     assert "Action annulée" in result
+
+
+def test_send_requires_password_env(monkeypatch, mail_config):
+    monkeypatch.delenv("VENOM_EMAIL_PASSWORD", raising=False)
+    account = MailAccount(mail_config)
+    with pytest.raises(RuntimeError, match="VENOM_EMAIL_PASSWORD"):
+        account.send("carlos@example.com", "Test", "Bonjour")
+
+
+def test_build_email_tools_imap_only_has_no_send():
+    tools = build_email_tools(
+        EmailConfig(address="me@example.com", imap_host="imap.example.com")
+    )
+    names = {tool.name for tool in tools}
+    assert names == {"email_inbox", "email_read"}
+
+
+def test_build_email_tools_smtp_only_has_only_send():
+    tools = build_email_tools(
+        EmailConfig(address="me@example.com", smtp_host="smtp.example.com")
+    )
+    assert [tool.name for tool in tools] == ["email_send"]

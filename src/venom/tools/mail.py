@@ -139,6 +139,7 @@ class MailAccount:
     def _imap(self) -> imaplib.IMAP4:
         if not self.cfg.imap_host:
             raise RuntimeError("Aucun serveur IMAP configuré.")
+        password = self._password()
         if self.cfg.imap_ssl:
             client: imaplib.IMAP4 = imaplib.IMAP4_SSL(
                 self.cfg.imap_host,
@@ -153,12 +154,13 @@ class MailAccount:
             )
             if self.cfg.imap_starttls:
                 client.starttls(ssl_context=ssl.create_default_context())
-        client.login(self.user, self._password())
+        client.login(self.user, password)
         return client
 
     def _smtp(self) -> smtplib.SMTP:
         if not self.cfg.smtp_host:
             raise RuntimeError("Aucun serveur SMTP configuré.")
+        password = self._password()
         if self.cfg.smtp_ssl:
             client: smtplib.SMTP = smtplib.SMTP_SSL(
                 self.cfg.smtp_host,
@@ -176,7 +178,7 @@ class MailAccount:
             if self.cfg.smtp_starttls:
                 client.starttls(context=ssl.create_default_context())
                 client.ehlo()
-        client.login(self.user, self._password())
+        client.login(self.user, password)
         return client
 
     def inbox(self, limit: int = 5, unread_only: bool = False, query: str = "") -> str:
