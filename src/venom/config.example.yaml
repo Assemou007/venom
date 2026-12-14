@@ -70,9 +70,27 @@ tools:
   home_assistant:
     base_url: ""        # ex. http://homeassistant.local:8123
     token_env: HA_TOKEN
+  email:
+    address: ""         # ex. moi@example.com
+    username: ""        # vide = address
+    password_env: VENOM_EMAIL_PASSWORD
+    imap_host: ""       # ex. imap.gmail.com
+    imap_port: 993
+    imap_ssl: true
+    imap_starttls: false
+    mailbox: INBOX
+    smtp_host: ""       # ex. smtp.gmail.com
+    smtp_port: 587
+    smtp_ssl: false
+    smtp_starttls: true
+    timeout_s: 20
   calendar:
     ics_path: ""        # fichier .ics local ou URL d'export
+    caldav_url: ""      # URL de collection CalDAV (prioritaire sur ics_path)
+    username: ""
+    password_env: VENOM_CALDAV_PASSWORD
     days_ahead: 7
+    timeout_s: 20
 
 server:
   host: 127.0.0.1

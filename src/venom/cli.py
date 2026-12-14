@@ -308,12 +308,39 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
     else:
         add("Home Assistant", "warn", "non configuré")
 
-    if cfg.tools.calendar.ics_path:
-        calendar_path = cfg.tools.calendar.ics_path
+    email_cfg = cfg.tools.email
+    if email_cfg.address and (email_cfg.imap_host or email_cfg.smtp_host):
+        servers = []
+        if email_cfg.imap_host:
+            servers.append(f"IMAP {email_cfg.imap_host}")
+        if email_cfg.smtp_host:
+            servers.append(f"SMTP {email_cfg.smtp_host}")
+        has_password = bool(os.environ.get(email_cfg.password_env, "").strip())
+        detail = f"{email_cfg.address} — " + " / ".join(servers)
+        if not has_password:
+            detail += f" — `{email_cfg.password_env}` manquant"
+        add("E-mail", "ok" if has_password else "warn", detail)
+    elif email_cfg.address or email_cfg.imap_host or email_cfg.smtp_host:
+        add("E-mail", "warn", "adresse ou serveur IMAP/SMTP manquant")
+    else:
+        add("E-mail", "warn", "non configuré")
+
+    calendar_cfg = cfg.tools.calendar
+    if calendar_cfg.caldav_url:
+        need_password = bool(calendar_cfg.username.strip())
+        has_password = bool(os.environ.get(calendar_cfg.password_env, "").strip())
+        detail = calendar_cfg.caldav_url
+        status = "ok"
+        if need_password and not has_password:
+            status = "warn"
+            detail += f" — `{calendar_cfg.password_env}` manquant"
+        add("Agenda CalDAV", status, detail)
+    elif calendar_cfg.ics_path:
+        calendar_path = calendar_cfg.ics_path
         exists = calendar_path.startswith("http") or Path(calendar_path).expanduser().is_file()
         add("Agenda ICS", "ok" if exists else "warn", calendar_path)
     else:
-        add("Agenda ICS", "warn", "non configuré")
+        add("Agenda", "warn", "non configuré")
 
     try:
         store = MemoryStore(cfg.memory.path)

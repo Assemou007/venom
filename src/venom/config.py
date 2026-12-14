@@ -102,9 +102,30 @@ class HomeAssistantConfig:
 
 
 @dataclass
+class EmailConfig:
+    address: str = ""
+    username: str = ""
+    password_env: str = "VENOM_EMAIL_PASSWORD"
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_ssl: bool = True
+    imap_starttls: bool = False
+    mailbox: str = "INBOX"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_ssl: bool = False
+    smtp_starttls: bool = True
+    timeout_s: float = 20.0
+
+
+@dataclass
 class CalendarConfig:
     ics_path: str = ""
+    caldav_url: str = ""
+    username: str = ""
+    password_env: str = "VENOM_CALDAV_PASSWORD"
     days_ahead: int = 7
+    timeout_s: float = 20.0
 
 
 @dataclass
@@ -129,6 +150,7 @@ class ToolsConfig:
     confirm_writes: bool = True
     web: WebConfig = field(default_factory=WebConfig)
     home_assistant: HomeAssistantConfig = field(default_factory=HomeAssistantConfig)
+    email: EmailConfig = field(default_factory=EmailConfig)
     calendar: CalendarConfig = field(default_factory=CalendarConfig)
 
 

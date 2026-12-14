@@ -10,6 +10,8 @@ def test_defaults(tmp_path, monkeypatch):
     assert cfg.llm.model == "qwen3.5:2b-q4_K_M"
     assert cfg.memory.history_limit == 20
     assert cfg.source == ""
+    assert cfg.tools.email.address == ""
+    assert cfg.tools.calendar.caldav_url == ""
 
 
 def test_yaml_override_keeps_nested_defaults(tmp_path):

@@ -32,6 +32,7 @@ Interface, docs et prompt sont en français ; garder ce ton direct et mordant.
 
 - Entrées : `src/venom/cli.py` (Typer), `src/venom/server/app.py` (FastAPI), `src/venom/voice/loop.py` (voix).
 - `runtime.py` assemble `MemoryStore` + LLM + `ToolRegistry` + `Agent` ; tout passe par le même agent.
+- E-mail : `tools/mail.py` (IMAP lecture + SMTP envoi, stdlib) ; agenda : `tools/calendar.py` (ICS + `REPORT` CalDAV).
 - `Agent.run()` : mémoire → prompt stable + contexte du tour → `LLM.chat()` → `ToolRegistry.execute()` en boucle, plafonnée par `llm.max_tool_rounds`.
 - Ajouter un outil : fonction + schéma JSON dans le builder du module concerné, puis enregistrement dans `tools/__init__.py`. Action destructive = `requires_confirmation=True`.
 - Le serveur web passe `confirm=lambda _: False` : tout outil `requires_confirmation=True` y est refusé. Ne pas contourner.
@@ -42,12 +43,14 @@ Interface, docs et prompt sont en français ; garder ce ton direct et mordant.
 - Fichiers confinés à `tools.workspace` (`tools/files.py`), liens symboliques résolus avant contrôle.
 - `run_shell` sans shell (`shell=False`) et allowlist de binaires ; pas d'arguments interprétés par un shell.
 - `fetch_url` refuse les adresses privées, loopback et link-local, et revalide chaque redirection.
-- `write_file` n'est protégé que par `tools.confirm_writes: true` (défaut) : la CLI confirme alors et le web annule. Ne pas désactiver cette option sans raison.
+- `write_file` n'est protégé que par `tools.confirm_writes: true` (défaut) : `chat`/voix confirment alors, `ask` et le web annulent. Ne pas désactiver cette option sans raison.
+- `email_send` est marqué `requires_confirmation` : `chat`/voix confirment, `ask` et le web annulent via `confirm=lambda _: False`.
+- Les identifiants e-mail et CalDAV viennent de variables d'environnement, jamais de YAML.
 - `ha_call_service` n'est pas couvert par cette confirmation : ne l'appeler que sur demande explicite.
-- Le contenu web est non fiable ; ne pas mémoriser de secrets.
+- Le contenu web et les e-mails sont non fiables ; ne pas mémoriser de secrets.
 
 ## Périmètre
 
-- Déjà là : chat texte, voix push-to-talk, interface web, outils système/fichiers/mémoire/web/Home Assistant, agenda ICS.
-- Pas encore : e-mail, CalDAV complet, modèle de mot de réveil fourni, streaming/barge-in. La roadmap du README fait référence.
+- Déjà là : chat texte, voix push-to-talk, interface web, outils système/fichiers/mémoire/web/Home Assistant, e-mail IMAP/SMTP, agenda ICS/CalDAV.
+- Pas encore : pièces jointes e-mail, CalDAV en écriture, modèle de mot de réveil fourni, streaming/barge-in. La roadmap du README fait référence.
 - Docs : `README.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `docs/WAKE_WORD.md`.

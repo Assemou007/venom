@@ -8,6 +8,7 @@ from venom.tools.base import Tool, ToolRegistry
 from venom.tools.calendar import build_calendar_tools
 from venom.tools.files import build_file_tools
 from venom.tools.home import build_home_tools
+from venom.tools.mail import build_email_tools
 from venom.tools.memory import build_memory_tools
 from venom.tools.system import build_system_tools
 from venom.tools.web import build_web_tools
@@ -31,7 +32,10 @@ def build_registry(cfg: Config, store: MemoryStore) -> ToolRegistry:
     if cfg.tools.home_assistant.base_url:
         for tool in build_home_tools(cfg.tools.home_assistant):
             registry.register(tool)
-    if cfg.tools.calendar.ics_path:
+    if cfg.tools.email.address and (cfg.tools.email.imap_host or cfg.tools.email.smtp_host):
+        for tool in build_email_tools(cfg.tools.email):
+            registry.register(tool)
+    if cfg.tools.calendar.ics_path or cfg.tools.calendar.caldav_url:
         for tool in build_calendar_tools(cfg.tools.calendar):
             registry.register(tool)
 

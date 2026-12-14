@@ -26,7 +26,7 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 | `config.py` | Dataclasses, YAML, `.env`, chemins XDG |
 | `llm/` | Interface `LLM`, Ollama, API OpenAI-compatible |
 | `agent/` | Prompt stable, contexte du tour et boucle d'outils |
-| `tools/` | Registre, schémas JSON, outils concrets |
+| `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
 | `voice/` | Micro, VAD simple, Whisper, Piper, wake word |
 | `server/` | FastAPI, endpoint `/api/chat`, page statique |
@@ -115,8 +115,9 @@ lisible ; un historique complet de traces pourra être ajouté plus tard.
 - Les chemins fichiers sont résolus puis vérifiés contre le workspace.
 - Le web refuse les IP privées, loopback, link-local et les redirections vers
   ces adresses.
-- Les écritures demandent confirmation côté CLI ; le web refuse.
-- Le prompt système considère le contenu web comme non fiable.
+- Les écritures demandent confirmation en `chat`/voix ; `ask` et le web refusent.
+- Les envois d'e-mail demandent confirmation en `chat`/voix ; `ask` et le web refusent.
+- Le prompt système considère le contenu web et les e-mails comme non fiables.
 
 Aucun de ces garde-fous n'est parfait face à un modèle compromis ou à une
 injection de prompt sophistiquée. Pour un usage domestique, garde

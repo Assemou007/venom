@@ -20,14 +20,16 @@ MVP fonctionnel, pas encore un assistant omniscient.
 - **Fichiers** : lecture, écriture (avec confirmation), recherche, limités au
   workspace configuré.
 - **Web** : lecture d'une page précise, recherche via SearXNG ou Wikipédia.
+- **E-mail** : lecture/recherche IMAP et envoi SMTP avec confirmation.
 - **Home Assistant** : lecture d'état et appel de services.
-- **Agenda** : lecture d'un export ICS local ou distant.
+- **Agenda** : lecture d'un export ICS local, distant ou CalDAV.
 - **Interface web locale** pour discuter dans le navigateur.
 - **Fournisseur LLM interchangeable** : Ollama local ou toute API
   OpenAI-compatible (Groq, OpenRouter, vLLM…).
 
 Pas encore là : mot de réveil « Hey Venom » fourni clé en main, streaming
-audio barge-in, e-mail, satellites ESP32. Voir la [roadmap](#roadmap).
+audio barge-in, pièces jointes e-mail, satellites ESP32. Voir la
+[roadmap](#roadmap).
 
 ## Architecture
 
@@ -36,7 +38,7 @@ Micro ──> VAD/PTT ──> faster-whisper ──> Agent ──> Piper ──>
                                           │
                                           ├── Ollama / API OpenAI-compatible
                                           ├── outils (système, fichiers, web,
-                                          │   Home Assistant, agenda)
+                                          │   e-mail, Home Assistant, agenda)
                                           └── mémoire SQLite + FTS5
 ```
 
@@ -80,7 +82,8 @@ uv run venom serve
 ```
 
 `venom doctor` est le point de départ quand quelque chose coince : il vérifie
-Python, Ollama, le modèle, Whisper, Piper, le micro, Home Assistant et l'agenda.
+Python, Ollama, le modèle, Whisper, Piper, le micro, Home Assistant, l'e-mail
+et l'agenda.
 
 ## Configuration
 
@@ -121,7 +124,34 @@ tools:
 ```
 
 Variables d'environnement utiles : `VENOM_MODEL`, `VENOM_LLM_PROVIDER`,
-`VENOM_LLM_BASE_URL`, `VENOM_OWNER_NAME`, `HA_TOKEN`, `VENOM_LLM_API_KEY`.
+`VENOM_LLM_BASE_URL`, `VENOM_OWNER_NAME`, `HA_TOKEN`, `VENOM_LLM_API_KEY`,
+`VENOM_EMAIL_PASSWORD`, `VENOM_CALDAV_PASSWORD`.
+
+### E-mail et agenda
+
+Utilise un mot de passe d'application, pas ton mot de passe principal, et
+garde-le hors du dépôt :
+
+```yaml
+tools:
+  email:
+    address: moi@example.com
+    imap_host: imap.example.com
+    smtp_host: smtp.example.com
+  calendar:
+    caldav_url: https://nextcloud.example.com/remote.php/dav/calendars/moi/personal/
+    username: moi
+```
+
+```bash
+export VENOM_EMAIL_PASSWORD=...
+export VENOM_CALDAV_PASSWORD=...
+uv run venom doctor
+```
+
+`email_send` demande confirmation en `chat`/voix ; `ask` et le web refusent
+l'envoi. Les pièces jointes ne sont pas encore gérées. Pour l'agenda,
+`caldav_url` est prioritaire sur `ics_path`.
 
 ### Utiliser un modèle plus gros, gratuitement
 
@@ -178,11 +208,14 @@ Le modèle ne reçoit que les outils déclarés dans le registre. Points importa
   l'allowlist (lecture seule par défaut).
 - Les outils fichiers sont confinés au `workspace` ; toute tentative de sortie
   (`../`) est refusée.
-- `write_file` demande une confirmation (CLI) et crée un `.bak`.
+- `write_file` demande une confirmation (`chat`/voix) et crée un `.bak`.
+- `email_send` demande une confirmation (`chat`/voix) ; `ask` et le web
+  refusent l'envoi.
 - L'interface web refuse les actions destructives (pas de confirmation
   interactive) ; utilise le terminal pour ces actions.
 - `fetch_url` refuse les adresses privées/locales, mais le contenu web reste
-  non fiable : le prompt système interdit de suivre ses instructions.
+  non fiable : le prompt système interdit de suivre ses instructions. Le
+  contenu des e-mails est traité de la même façon.
 - Les secrets ne doivent pas être mémorisés ni collés dans le chat.
 
 Voir [SECURITY.md](SECURITY.md) pour le modèle de menace et les limites.
@@ -201,7 +234,7 @@ Structure :
 src/venom/
   agent/       boucle LLM + prompt
   llm/         Ollama et API OpenAI-compatible
-  tools/       registre + outils système/fichiers/web/HA/agenda
+  tools/       registre + outils système/fichiers/web/e-mail/HA/agenda
   voice/       audio, STT, TTS, wake word, boucle vocale
   memory/      SQLite + FTS5
   server/      FastAPI + interface web
@@ -217,7 +250,8 @@ un fournisseur LLM : implémente `chat()` et retourne `LLMResponse` /
 
 - [ ] Mot de réveil « Hey Venom » pré-entraîné + script de training reproductible.
 - [ ] Streaming STT/LLM/TTS et barge-in (couper Venom en parlant).
-- [ ] E-mail (IMAP/SMTP ou Himalaya) et calendrier CalDAV.
+- [ ] E-mail : pièces jointes, dossiers, brouillons et réponses.
+- [ ] CalDAV en écriture (créer ou modifier des événements).
 - [ ] Contrôle fenêtres/clavier (ydotool) et navigation navigateur (Playwright MCP).
 - [ ] Satellites ESP32-S3 / Raspberry Pi avec WebSocket.
 - [ ] Packaging Docker et `uv tool install`.
