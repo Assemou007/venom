@@ -1,0 +1,137 @@
+# Architecture
+
+## Vue d'ensemble
+
+Venom est un pipeline synchrone, volontairement simple à lire :
+
+```
+CLI / Web / Voix
+      │
+      ▼
+   Agent.run()  ──> LLM.chat() ──> outil ? ──> ToolRegistry.execute()
+      │                ▲                              │
+      │                └──────── résultat ───────────┘
+      ├── MemoryStore (historique + faits)
+      └── prompt système stable + contexte du tour
+```
+
+Le LLM ne voit que les schémas des outils enregistrés. Il décide de les
+appeler ; le registre exécute, renvoie une chaîne de caractères, et la boucle
+recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
+
+## Modules
+
+| Module | Rôle |
+|---|---|
+| `config.py` | Dataclasses, YAML, `.env`, chemins XDG |
+| `llm/` | Interface `LLM`, Ollama, API OpenAI-compatible |
+| `agent/` | Prompt stable, contexte du tour et boucle d'outils |
+| `tools/` | Registre, schémas JSON, outils concrets |
+| `memory/` | SQLite, messages par session, faits + FTS5 |
+| `voice/` | Micro, VAD simple, Whisper, Piper, wake word |
+| `server/` | FastAPI, endpoint `/api/chat`, page statique |
+| `cli.py` | Commandes Typer/Rich |
+
+## Cycle d'un tour vocal
+
+1. `record_until_silence()` calibre le bruit ambiant (~0,4 s), attend la parole,
+   puis coupe après `voice.silence_ms` de silence.
+2. `WhisperSTT.transcribe()` transcrit en français (modèle local).
+3. `Agent.run()` ajoute le message utilisateur à la mémoire (préfixé par la
+   date, l'heure et les souvenirs), puis boucle LLM/outils.
+4. La réponse est stockée, affichée, puis synthétisée par Piper et jouée.
+
+Le premier chargement de Whisper et du LLM est lent (téléchargement/chargement
+en RAM) ; `llm.keep_alive` garde ensuite le modèle chaud.
+
+## Cache de prompt
+
+Le prompt système et les schémas d'outils sont **stables** d'un tour à l'autre.
+La date, l'heure et les souvenirs changeants sont placés dans le message
+utilisateur. Ollama peut ainsi réutiliser le cache de préfixe : après un
+`venom warmup`, le coût d'évaluation du prompt tombe de plusieurs dizaines de
+secondes à quelques dixièmes de seconde sur CPU.
+
+Un petit échange fixe (`PRIMER_USER` / `PRIMER_ASSISTANT`) est inséré après le
+prompt système pour compléter ce préfixe caché. Les descriptions de paramètres
+des outils sont retirées des schémas envoyés au modèle : les noms de paramètres
+suffisent et chaque token compte.
+
+## Ajouter un outil
+
+```python
+from venom.tools.base import Tool
+
+def build_meteo_tools(cfg) -> list[Tool]:
+    def meteo(ville: str) -> str:
+        return f"Il fait beau à {ville} (exemple)."
+
+    return [
+        Tool(
+            name="meteo",
+            description="Donne la météo d'une ville.",
+            parameters={
+                "type": "object",
+                "properties": {"ville": {"type": "string"}},
+                "required": ["ville"],
+            },
+            func=meteo,
+        )
+    ]
+```
+
+Puis dans `venom/tools/__init__.py`, ajoute les outils au registre. Pour une
+action destructive, mets `requires_confirmation=True` et explique clairement la
+portée dans la description.
+
+## Ajouter un fournisseur LLM
+
+Implémente le protocole `LLM` :
+
+```python
+class MonLLM:
+    def chat(self, messages, tools=None) -> LLMResponse:
+        ...
+```
+
+`messages` contient des `Message` (rôle, contenu, tool calls éventuels).
+`tools` est une liste de schémas OpenAI `{"type": "function", ...}`. Retourne
+`LLMResponse(content=..., tool_calls=[ToolCall(...)])`.
+
+## Mémoire
+
+- `messages` : historique par session, tronqué à `memory.history_limit`.
+- `facts` : clé/valeur durable, injecté dans le contexte du tour.
+- `facts_fts` : index FTS5 ; si SQLite n'a pas FTS5, la recherche retombe sur
+  `LIKE`.
+
+Les résultats d'outils ne sont pas rejoués dans l'historique : seule la réponse
+finale est conservée. C'est un compromis pour garder un contexte court et
+lisible ; un historique complet de traces pourra être ajouté plus tard.
+
+## Sécurité
+
+- Le shell est exécuté sans shell (`shell=False`) et filtré par allowlist.
+- Les chemins fichiers sont résolus puis vérifiés contre le workspace.
+- Le web refuse les IP privées, loopback, link-local et les redirections vers
+  ces adresses.
+- Les écritures demandent confirmation côté CLI ; le web refuse.
+- Le prompt système considère le contenu web comme non fiable.
+
+Aucun de ces garde-fous n'est parfait face à un modèle compromis ou à une
+injection de prompt sophistiquée. Pour un usage domestique, garde
+`allow_shell` limité et ne donne pas de token Home Assistant admin.
+
+## Performance
+
+Cibles sur un CPU 4 cœurs / 7 Go :
+
+| Étape | Ordre de grandeur |
+|---|---|
+| Wake word / VAD | < 100 ms |
+| Whisper `base` int8, phrase de 4 s | 1–2 s |
+| LLM 2B Q4, réponse courte, cache chaud | 2–5 s |
+| LLM 2B Q4, premier tour à froid | 60–90 s |
+| Piper, phrase courte | 0,2–0,8 s |
+
+Le streaming et le barge-in sont les prochains gros gains perceptibles.

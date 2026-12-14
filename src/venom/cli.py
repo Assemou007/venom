@@ -1,0 +1,503 @@
+"""Interface en ligne de commande de Venom."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.table import Table
+
+from venom import __version__
+from venom.config import Config, data_dir, init_config, load_config
+from venom.llm.base import LLMError, ToolCall
+from venom.llm.ollama import OllamaLLM
+from venom.memory.store import MemoryStore
+from venom.runtime import build_runtime
+
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    help="Venom — assistant personnel vocal et texte, local-first.",
+)
+console = Console()
+
+CONFIG_OPTION = typer.Option(
+    None,
+    "--config",
+    "-c",
+    help="Chemin du fichier de configuration YAML.",
+)
+
+
+def _load(config: Path | None) -> Config:
+    return load_config(config)
+
+
+def _confirm(question: str) -> bool:
+    return typer.confirm(f"Confirmation requise : {question}", default=False)
+
+
+def _print_tool(call: ToolCall) -> None:
+    arguments = json.dumps(call.arguments, ensure_ascii=False)
+    console.print(f"[dim]⚙ {call.name} {arguments}[/dim]")
+
+
+@app.command()
+def chat(
+    config: Path | None = CONFIG_OPTION,
+    session: str = typer.Option("cli", help="Nom de la session de conversation."),
+) -> None:
+    """Conversation texte interactive."""
+    cfg = _load(config)
+    runtime = build_runtime(cfg)
+    console.print("[dim]Préchauffage du modèle et du cache d'outils…[/dim]")
+    try:
+        runtime.agent.warmup()
+    except LLMError as exc:
+        console.print(f"[yellow]{escape(str(exc))}[/yellow]")
+    source = cfg.source or "valeurs par défaut (lance `venom init` pour personnaliser)"
+    console.print(
+        Panel.fit(
+            f"[bold magenta]{cfg.name}[/] v{__version__}\n"
+            f"Modèle : [cyan]{cfg.llm.model}[/] ({cfg.llm.provider})\n"
+            f"Config : {source}\n"
+            "Tape [bold]/help[/] pour les commandes, [bold]/quit[/] pour quitter.",
+            border_style="magenta",
+        )
+    )
+
+    while True:
+        try:
+            text = console.input("[bold cyan]Vous[/] › ").strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("\nÀ bientôt.")
+            return
+        if not text:
+            continue
+        if text.startswith("/"):
+            command = text.lower()
+            if command in {"/quit", "/exit"}:
+                console.print("À bientôt.")
+                return
+            if command in {"/help", "/?"}:
+                console.print(
+                    "[bold]/reset[/]  efface l'historique de la session\n"
+                    "[bold]/memory[/] liste les souvenirs\n"
+                    "[bold]/tools[/]  liste les outils\n"
+                    "[bold]/config[/] affiche la configuration active\n"
+                    "[bold]/quit[/]   quitte"
+                )
+                continue
+            if command == "/reset":
+                runtime.agent.reset(session)
+                console.print("Historique effacé.")
+                continue
+            if command == "/memory":
+                facts = runtime.store.all_facts(limit=100)
+                if not facts:
+                    console.print("Aucun souvenir.")
+                for fact in facts:
+                    console.print(f"• [cyan]{escape(fact['key'])}[/] : {escape(fact['value'])}")
+                continue
+            if command == "/tools":
+                table = Table(title="Outils disponibles")
+                table.add_column("Nom", style="cyan")
+                table.add_column("Description")
+                for tool in runtime.tools.describe():
+                    table.add_row(tool["name"], tool["description"])
+                console.print(table)
+                continue
+            if command == "/config":
+                console.print(f"Config : {cfg.source or '(défauts)'}")
+                console.print(f"Modèle : {cfg.llm.model} via {cfg.llm.provider}")
+                console.print(f"Mémoire : {runtime.store.path}")
+                continue
+            console.print(f"Commande inconnue : {escape(text)}")
+            continue
+
+        try:
+            answer = runtime.agent.run(
+                text,
+                session=session,
+                confirm=_confirm,
+                on_tool=_print_tool,
+            )
+        except LLMError as exc:
+            console.print(f"[red]{escape(str(exc))}[/red]")
+            continue
+        except KeyboardInterrupt:
+            console.print("\nInterrompu.")
+            continue
+        console.print(f"[bold magenta]{cfg.name}[/] › {escape(answer)}")
+
+
+@app.command()
+def ask(
+    question: list[str] = typer.Argument(..., help="Question ou instruction."),
+    config: Path | None = CONFIG_OPTION,
+    session: str = typer.Option("ask", help="Nom de la session."),
+) -> None:
+    """Pose une question unique et affiche la réponse (script-friendly)."""
+    cfg = _load(config)
+    text = " ".join(question).strip()
+    if not text:
+        console.print("[red]Question vide.[/red]")
+        raise typer.Exit(1)
+    runtime = build_runtime(cfg)
+    try:
+        answer = runtime.agent.run(
+            text,
+            session=session,
+            confirm=lambda _question: False,
+            on_tool=_print_tool,
+        )
+    except LLMError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(answer)
+
+
+@app.command()
+def init(
+    config: Path | None = CONFIG_OPTION,
+    force: bool = typer.Option(False, "--force", help="Écrase la configuration existante."),
+) -> None:
+    """Crée un fichier de configuration commenté."""
+    path, created = init_config(config, force=force)
+    if created:
+        console.print(f"[green]Configuration créée :[/] {path}")
+        console.print("Modifie-la puis lance `venom doctor`.")
+    else:
+        console.print(f"Configuration existante : {path}")
+        console.print("Utilise `--force` pour l'écraser.")
+
+
+@app.command()
+def doctor(config: Path | None = CONFIG_OPTION) -> None:
+    """Vérifie les dépendances, le modèle, l'audio et les intégrations."""
+    cfg = _load(config)
+    checks: list[tuple[str, str, str, bool]] = []
+
+    def add(name: str, status: str, detail: str, critical: bool = False) -> None:
+        checks.append((name, status, detail, critical))
+
+    version = sys.version_info
+    python_ok = (3, 11) <= version[:2] < (3, 14)
+    add(
+        "Python",
+        "ok" if python_ok else "fail",
+        f"{version.major}.{version.minor}.{version.micro} (requis : 3.11 à 3.13)",
+        critical=True,
+    )
+
+    if cfg.source:
+        add("Configuration", "ok", cfg.source)
+    else:
+        add("Configuration", "warn", "valeurs par défaut — lance `venom init`")
+
+    try:
+        data_dir().mkdir(parents=True, exist_ok=True)
+        probe = data_dir() / ".write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        add("Dossier de données", "ok", str(data_dir()))
+    except OSError as exc:
+        add("Dossier de données", "fail", str(exc), critical=True)
+
+    provider = cfg.llm.provider.lower().strip()
+    if provider == "ollama":
+        llm = OllamaLLM(cfg.llm)
+        models = llm.list_models()
+        if not models:
+            add(
+                "Ollama",
+                "fail",
+                f"injoignable sur {cfg.llm.base_url} — lance `ollama serve`",
+                critical=True,
+            )
+        elif cfg.llm.model not in models:
+            add(
+                "Modèle LLM",
+                "warn",
+                f"`{cfg.llm.model}` absent — lance `ollama pull {cfg.llm.model}`",
+            )
+        else:
+            add("Ollama + modèle", "ok", f"{cfg.llm.model} sur {cfg.llm.base_url}")
+    else:
+        key = os.environ.get(cfg.llm.api_key_env, "")
+        add(
+            "Fournisseur LLM",
+            "ok" if key else "fail",
+            f"{provider} / {cfg.llm.model}"
+            + ("" if key else f" — clé `{cfg.llm.api_key_env}` manquante"),
+            critical=not bool(key),
+        )
+
+    if importlib.util.find_spec("faster_whisper"):
+        add("STT (faster-whisper)", "ok", f"modèle {cfg.stt.model} (téléchargé au 1er usage)")
+    else:
+        add("STT (faster-whisper)", "warn", "absent — `uv sync --extra voice`")
+
+    from venom.voice.tts import voice_paths
+
+    binary = shutil.which("piper") or str(Path(sys.executable).with_name("piper"))
+    model_path, _ = voice_paths(cfg.tts.voice)
+    if not Path(binary).is_file():
+        add("TTS (Piper)", "warn", "binaire absent — `uv sync --extra voice`")
+    elif not model_path.is_file():
+        add("TTS (Piper)", "warn", f"voix absente — `venom voice-setup` ({model_path})")
+    else:
+        add("TTS (Piper)", "ok", f"{cfg.tts.voice} / {model_path}")
+
+    try:
+        from venom.voice.audio import audio_backend, input_devices
+
+        backend = audio_backend()
+        if backend == "none":
+            add("Audio", "warn", "aucun backend (arecord/sounddevice)", critical=False)
+        else:
+            first_line = input_devices().splitlines()[0] if input_devices() else backend
+            add("Audio", "ok", f"{backend} — {first_line}")
+    except Exception as exc:  # pragma: no cover - dépend du système
+        add("Audio", "warn", str(exc))
+
+    if cfg.voice.wakeword_model:
+        wake_ok = Path(cfg.voice.wakeword_model).expanduser().is_file()
+        wake_dep = importlib.util.find_spec("openwakeword") is not None
+        status = "ok" if wake_ok and wake_dep else "warn"
+        detail = f"{cfg.voice.wakeword_model}"
+        if not wake_ok:
+            detail += " — fichier introuvable"
+        if not wake_dep:
+            detail += " — `uv sync --extra wake`"
+        add("Mot de réveil", status, detail)
+    else:
+        add("Mot de réveil", "warn", "non configuré — mode push-to-talk")
+
+    missing = [
+        name
+        for name in ("rg", "xdg-open", "notify-send")
+        if shutil.which(name) is None
+    ]
+    audio_tool = shutil.which("wpctl") or shutil.which("pactl")
+    if not audio_tool:
+        missing.append("wpctl/pactl")
+    add(
+        "Outils système",
+        "ok" if not missing else "warn",
+        "OK" if not missing else "manquants : " + ", ".join(missing),
+    )
+
+    if cfg.tools.home_assistant.base_url:
+        token = os.environ.get(cfg.tools.home_assistant.token_env, "")
+        add(
+            "Home Assistant",
+            "ok" if token else "warn",
+            cfg.tools.home_assistant.base_url
+            + ("" if token else f" — `{cfg.tools.home_assistant.token_env}` manquant"),
+        )
+    else:
+        add("Home Assistant", "warn", "non configuré")
+
+    if cfg.tools.calendar.ics_path:
+        calendar_path = cfg.tools.calendar.ics_path
+        exists = calendar_path.startswith("http") or Path(calendar_path).expanduser().is_file()
+        add("Agenda ICS", "ok" if exists else "warn", calendar_path)
+    else:
+        add("Agenda ICS", "warn", "non configuré")
+
+    try:
+        store = MemoryStore(cfg.memory.path)
+        stats = store.stats()
+        add(
+            "Mémoire",
+            "ok",
+            f"{stats['facts']} souvenirs, {stats['messages']} messages — {stats['path']}",
+        )
+    except Exception as exc:
+        add("Mémoire", "fail", str(exc), critical=True)
+
+    workspace = Path(cfg.tools.workspace).expanduser()
+    add(
+        "Workspace",
+        "ok" if workspace.is_dir() else "warn",
+        str(workspace),
+    )
+
+    table = Table(title="Diagnostic Venom")
+    table.add_column("Vérification", style="bold")
+    table.add_column("État")
+    table.add_column("Détail")
+    icons = {"ok": "[green]OK[/green]", "warn": "[yellow]![/yellow]", "fail": "[red]X[/red]"}
+    for name, status, detail, _critical in checks:
+        table.add_row(name, icons.get(status, status), escape(detail))
+    console.print(table)
+
+    criticals = [check for check in checks if check[3] and check[1] == "fail"]
+    if criticals:
+        console.print("[red]Corrige les erreurs critiques avant de lancer Venom.[/red]")
+        raise typer.Exit(1)
+    console.print("[green]Prêt.[/green] Lance `venom chat` ou `venom voice`.")
+
+
+@app.command("voice-setup")
+def voice_setup(config: Path | None = CONFIG_OPTION) -> None:
+    """Télécharge la voix Piper française (≈ 61 Mo)."""
+    cfg = _load(config)
+    from venom.voice.tts import download_voice
+
+    try:
+        model, config_path = download_voice(
+            cfg.tts.voice, progress=lambda message: console.print(message)
+        )
+    except Exception as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(f"[green]Voix prête :[/] {model}")
+    console.print(f"Config : {config_path}")
+
+
+@app.command()
+def speak(
+    text: list[str] = typer.Argument(..., help="Texte à prononcer."),
+    config: Path | None = CONFIG_OPTION,
+) -> None:
+    """Synthétise et joue un texte avec la voix configurée."""
+    cfg = _load(config)
+    from venom.voice.tts import TTSError, build_tts
+
+    tts = build_tts(cfg.tts)
+    if tts is None:
+        console.print("TTS désactivé (`tts.engine: none`).")
+        return
+    try:
+        tts.speak(" ".join(text))
+    except TTSError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+
+
+@app.command()
+def voice(
+    config: Path | None = CONFIG_OPTION,
+    once: bool = typer.Option(False, "--once", help="Un seul tour puis quitte."),
+    file: Path | None = typer.Option(
+        None, "--file", help="Teste le pipeline sur un WAV, sans micro."
+    ),
+) -> None:
+    """Mode vocal : push-to-talk, ou mot de réveil si configuré."""
+    cfg = _load(config)
+    try:
+        from venom.voice.audio import audio_backend
+        from venom.voice.loop import VoiceLoop
+        from venom.voice.stt import WhisperSTT
+        from venom.voice.tts import build_tts
+        from venom.voice.wake import WakeError, WakeWord
+    except ImportError as exc:
+        console.print(
+            f"[red]Dépendances voix manquantes : {escape(str(exc))}[/red]\n"
+            "Lance `uv sync --extra voice`."
+        )
+        raise typer.Exit(1) from exc
+
+    if file is None and audio_backend() == "none":
+        console.print("[red]Aucun micro détecté (arecord ou sounddevice).[/red]")
+        raise typer.Exit(1)
+
+    runtime = build_runtime(cfg)
+    stt = WhisperSTT(cfg.stt)
+    tts = build_tts(cfg.tts)
+    console.print("[dim]Préchauffage du modèle et du cache d'outils…[/dim]")
+    try:
+        runtime.agent.warmup()
+    except LLMError as exc:
+        console.print(f"[yellow]{escape(str(exc))}[/yellow]")
+    wake = None
+    if cfg.voice.wakeword_model:
+        try:
+            wake = WakeWord(cfg.voice)
+        except WakeError as exc:
+            console.print(f"[yellow]Mot de réveil désactivé : {escape(str(exc))}[/yellow]")
+    loop = VoiceLoop(cfg, runtime.agent, stt, tts, wake)
+    if file is not None:
+        loop.run_file(str(file))
+        return
+    loop.run(once=once)
+
+
+@app.command()
+def serve(
+    config: Path | None = CONFIG_OPTION,
+    host: str | None = typer.Option(None, help="Adresse d'écoute."),
+    port: int | None = typer.Option(None, help="Port d'écoute."),
+) -> None:
+    """Lance l'interface web locale (FastAPI)."""
+    cfg = _load(config)
+    try:
+        import uvicorn
+    except ImportError as exc:
+        console.print("[red]FastAPI/uvicorn manquants : `uv sync --extra server`[/red]")
+        raise typer.Exit(1) from exc
+
+    if cfg.source:
+        os.environ["VENOM_CONFIG"] = str(Path(cfg.source).resolve())
+    console.print(f"Interface web : http://{host or cfg.server.host}:{port or cfg.server.port}")
+    uvicorn.run(
+        "venom.server.app:create_app",
+        factory=True,
+        host=host or cfg.server.host,
+        port=port or cfg.server.port,
+    )
+
+
+@app.command()
+def models(config: Path | None = CONFIG_OPTION) -> None:
+    """Liste les modèles Ollama disponibles localement."""
+    cfg = _load(config)
+    if cfg.llm.provider.lower() != "ollama":
+        console.print("Cette commande concerne le fournisseur Ollama.")
+        return
+    llm = OllamaLLM(cfg.llm)
+    names = llm.list_models()
+    if not names:
+        console.print("[red]Ollama injoignable ou aucun modèle installé.[/red]")
+        raise typer.Exit(1)
+    table = Table(title="Modèles Ollama")
+    table.add_column("Nom", style="cyan")
+    for name in names:
+        table.add_row(name)
+    console.print(table)
+
+
+@app.command()
+def warmup(config: Path | None = CONFIG_OPTION) -> None:
+    """Charge le modèle et remplit le cache de prompt Ollama."""
+    cfg = _load(config)
+    runtime = build_runtime(cfg)
+    started = time.perf_counter()
+    try:
+        runtime.agent.warmup()
+    except LLMError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+    elapsed = time.perf_counter() - started
+    console.print(f"[green]Modèle prêt en {elapsed:.1f} s.[/green]")
+
+
+@app.command()
+def version() -> None:
+    """Affiche la version."""
+    console.print(f"Venom {__version__}")
+
+
+if __name__ == "__main__":
+    app()

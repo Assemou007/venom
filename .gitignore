@@ -1,0 +1,29 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Configuration locale et secrets
+config.yaml
+.env
+.env.local
+
+# Données locales
+*.db
+*.db-wal
+*.db-shm
+voices/
+*.wav
+*.onnx
+*.onnx.json
+
+# Outils
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+.DS_Store

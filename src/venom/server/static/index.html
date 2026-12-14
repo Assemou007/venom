@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Venom</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d12;
+      --panel: #141821;
+      --border: #232a38;
+      --text: #e8ecf4;
+      --muted: #8b95a8;
+      --accent: #c084fc;
+      --accent-2: #22d3ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(1200px 600px at 50% -10%, #1b1030 0%, var(--bg) 55%);
+      color: var(--text);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      display: flex;
+      justify-content: center;
+    }
+    .shell {
+      width: min(860px, 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 24px 18px 18px;
+    }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center;
+      color: #08090c; font-weight: 900; font-size: 20px;
+      box-shadow: 0 0 28px #c084fc55;
+    }
+    h1 { font-size: 20px; margin: 0; letter-spacing: .4px; }
+    .sub { color: var(--muted); font-size: 13px; }
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 8px 4px 20px;
+    }
+    .msg { max-width: 85%; padding: 11px 14px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .user { align-self: flex-end; background: #1d2433; border: 1px solid var(--border); border-bottom-right-radius: 4px; }
+    .bot { align-self: flex-start; background: #1a1226; border: 1px solid #35234d; border-bottom-left-radius: 4px; }
+    .bot strong { color: var(--accent); }
+    .typing { color: var(--muted); font-style: italic; }
+    form {
+      display: flex; gap: 10px; align-items: flex-end;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 10px;
+    }
+    textarea {
+      flex: 1; resize: none; border: 0; outline: none;
+      background: transparent; color: var(--text);
+      font: inherit; max-height: 160px; padding: 6px;
+    }
+    button {
+      border: 0; border-radius: 11px; padding: 10px 16px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #08090c; font-weight: 800; cursor: pointer;
+    }
+    button:disabled { opacity: .45; cursor: wait; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 10px; text-align: center; }
+    code { color: var(--accent-2); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="logo">V</div>
+      <div>
+        <h1>VENOM</h1>
+        <div class="sub">assistant local · <span id="model">…</span></div>
+      </div>
+    </header>
+
+    <div id="chat">
+      <div class="msg bot"><strong>Venom</strong><br>Je suis là. Demande-moi quelque chose.</div>
+    </div>
+
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="Écris à Venom…" autofocus></textarea>
+      <button id="send" type="submit">Envoyer</button>
+    </form>
+    <div class="hint">Interface locale. Les actions destructives sont refusées ici : utilise le terminal.</div>
+  </div>
+
+  <script>
+    const chat = document.getElementById('chat');
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const send = document.getElementById('send');
+    const session = 'web-' + Math.random().toString(36).slice(2, 10);
+
+    fetch('/api/health')
+      .then(r => r.json())
+      .then(d => { document.getElementById('model').textContent = d.model; })
+      .catch(() => {});
+
+    function add(role, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+      if (role === 'bot') {
+        const strong = document.createElement('strong');
+        strong.textContent = 'Venom';
+        div.appendChild(strong);
+        div.appendChild(document.createElement('br'));
+      }
+      div.appendChild(document.createTextNode(text));
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+
+    input.addEventListener('input', () => {
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+    });
+
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message || send.disabled) return;
+      add('user', message);
+      input.value = '';
+      input.style.height = 'auto';
+      send.disabled = true;
+      const pending = add('bot', '…');
+      pending.classList.add('typing');
+
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, session })
+        });
+        const data = await response.json();
+        pending.classList.remove('typing');
+        pending.lastChild.textContent = response.ok ? data.answer : ('Erreur : ' + (data.detail || response.status));
+      } catch (error) {
+        pending.classList.remove('typing');
+        pending.lastChild.textContent = 'Erreur réseau : ' + error;
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>

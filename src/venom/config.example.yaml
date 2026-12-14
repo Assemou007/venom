@@ -1,0 +1,79 @@
+# Configuration Venom — copie ce fichier vers ~/.config/venom/config.yaml
+# ou lance `venom init`. Toutes les valeurs sont optionnelles.
+
+name: Venom
+owner_name: ""          # ex. "Carlos" ; utilisé dans le prompt système
+language: fr
+
+llm:
+  provider: ollama      # ollama | openai (Groq, OpenRouter, vLLM…)
+  model: qwen3.5:2b-q4_K_M
+  base_url: http://127.0.0.1:11434
+  api_key_env: VENOM_LLM_API_KEY
+  temperature: 0.3
+  num_ctx: 8192
+  num_predict: 512
+  think: false          # désactive le raisonnement des modèles Qwen/DeepSeek
+  keep_alive: 24h       # garde le modèle (et le cache) chaud entre deux sessions
+  max_tool_rounds: 6
+  max_tool_result_chars: 1800
+  timeout_s: 180
+
+stt:
+  model: base           # tiny | base | small | medium (base = bon compromis CPU)
+  language: fr
+  device: cpu
+  compute_type: int8
+  cpu_threads: 0        # 0 = auto
+
+tts:
+  engine: piper         # piper | none
+  voice: fr_FR-siwis-medium
+  model_path: ""        # vide = ~/.local/share/venom/voices/<voice>.onnx
+  length_scale: 1.0
+
+voice:
+  sample_rate: 16000
+  block_ms: 30
+  silence_ms: 900
+  max_record_s: 20
+  start_timeout_s: 8
+  wakeword_model: ""    # chemin vers un modèle openWakeWord .onnx
+  wakeword_threshold: 0.5
+
+memory:
+  path: ~/.local/share/venom/venom.db
+  history_limit: 20
+
+tools:
+  workspace: ~          # racine autorisée pour les outils fichiers
+  allow_shell: true
+  shell_allowlist:
+    - date
+    - uptime
+    - df
+    - free
+    - whoami
+    - uname
+    - hostname
+    - nproc
+    - lscpu
+    - ps
+    - ip
+  confirm_writes: true  # demande confirmation avant d'écrire un fichier
+  web:
+    enabled: true
+    timeout_s: 20
+    max_chars: 6000
+    searx_url: ""       # instance SearXNG pour une recherche web générale
+    wikipedia_lang: fr
+  home_assistant:
+    base_url: ""        # ex. http://homeassistant.local:8123
+    token_env: HA_TOKEN
+  calendar:
+    ics_path: ""        # fichier .ics local ou URL d'export
+    days_ahead: 7
+
+server:
+  host: 127.0.0.1
+  port: 8765

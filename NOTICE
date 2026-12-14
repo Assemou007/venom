@@ -1,0 +1,24 @@
+# Venom — crédits et licences des composants externes
+
+Le code de Venom est sous licence MIT (voir LICENSE).
+
+## Modèles et bibliothèques
+
+- **Qwen 3.5** : modèle open weights distribué par Alibaba/Qwen. Vérifie la
+  licence du modèle choisi avant un usage commercial.
+- **faster-whisper** : MIT — https://github.com/SYSTRAN/faster-whisper
+- **Whisper** : MIT — https://github.com/openai/whisper
+- **Piper** : MIT — https://github.com/rhasspy/piper
+- **Voix `fr_FR-siwis-medium`** : issue du dataset SIWIS, licence CC-BY 4.0.
+  Crédit : SIWIS (University of Edinburgh) / voix Piper.
+  https://datashare.is.ed.ac.uk/handle/10283/2353
+- **openWakeWord** : Apache 2.0 — https://github.com/dscripka/openWakeWord
+- **Ollama** : MIT — https://github.com/ollama/ollama
+
+## Services optionnels
+
+- **Home Assistant** : API locale, projet open source.
+- **SearXNG** : moteur de recherche open source, si configuré.
+- **Wikipédia** : API publique, contenus sous CC BY-SA.
+
+Venom n'est affilié à aucun de ces projets ni à Marvel.

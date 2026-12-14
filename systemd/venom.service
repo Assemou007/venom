@@ -1,0 +1,15 @@
+[Unit]
+Description=Venom assistant (interface web locale)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/venom
+ExecStart=%h/venom/.venv/bin/venom serve
+Environment=VENOM_CONFIG=%h/.config/venom/config.yaml
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
