@@ -231,7 +231,7 @@ secrets dans le dépôt, et un outil destructif doit être explicitement confirm
 
 ## Licence et crédits
 
-Code sous [MIT](LICENSE).
+Code sous [MIT](LICENSE). Crédits détaillés : [NOTICE](NOTICE).
 
 - [Ollama](https://ollama.com/) et les modèles Qwen (voir leur licence).
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) et Whisper
