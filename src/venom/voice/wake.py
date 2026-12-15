@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import re
 import shutil
 import unicodedata
@@ -15,6 +16,8 @@ import httpx
 
 from venom.config import VoiceConfig, data_dir
 from venom.voice.audio import MicStream, read_wav
+
+logger = logging.getLogger(__name__)
 
 VOSK_MODEL_NAME = "vosk-model-small-fr-0.22"
 VOSK_MODEL_URL = f"https://alphacephei.com/vosk/models/{VOSK_MODEL_NAME}.zip"
@@ -163,6 +166,45 @@ def _resample(sample_rate: int, audio, target_rate: int):
     ).astype("float32")
 
 
+def force_c_numeric_locale() -> None:
+    """Vosk formate ses flottants avec la locale ; JSON exige un point.
+
+    Qt appelle `setlocale(LC_ALL, "")` au démarrage : sous une session
+    française, Vosk écrit alors `0,985600` au lieu de `0.985600` et
+    `json.loads` refuse le résultat. On force donc la locale numérique C.
+    """
+    import locale
+
+    try:
+        if locale.setlocale(locale.LC_NUMERIC) != "C":
+            locale.setlocale(locale.LC_NUMERIC, "C")
+    except locale.Error:
+        logger.warning("Impossible de forcer LC_NUMERIC=C pour Vosk.")
+
+
+def _parse_result(raw: str) -> dict:
+    """Décode un résultat Vosk sans faire tomber la boucle de réveil."""
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        # Filet de sécurité si LC_NUMERIC n'a pas pu être forcé : Vosk écrit
+        # alors les flottants avec une virgule (« conf » : 0,985).
+        normalized = re.sub(r"(:\s*-?\d+),(\d+)", r"\1.\2", raw)
+        if normalized != raw:
+            try:
+                parsed = json.loads(normalized)
+            except json.JSONDecodeError:
+                pass
+            else:
+                logger.warning(
+                    "Résultat Vosk avec virgule décimale ; LC_NUMERIC devrait être C."
+                )
+                return parsed if isinstance(parsed, dict) else {}
+        logger.warning("Résultat Vosk illisible (%s) : %r", exc, raw[:200])
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 class VoskWakeWord:
     """Détection par grammaire Vosk : très léger, adapté au CPU."""
 
@@ -194,6 +236,7 @@ class VoskWakeWord:
     def _recognizer(self):
         from vosk import KaldiRecognizer
 
+        force_c_numeric_locale()
         grammar = sorted(set(self.phrases + ["[unk]"]))
         recognizer = KaldiRecognizer(
             self.model,
@@ -222,7 +265,7 @@ class VoskWakeWord:
     def _accept(self, recognizer, pcm: bytes) -> tuple[str, float] | None:
         if not recognizer.AcceptWaveform(pcm):
             return None
-        result = json.loads(recognizer.Result())
+        result = _parse_result(recognizer.Result())
         return self._match(result.get("text", ""), result.get("result", []))
 
     def wait(self, on_frame: FrameCallback | None = None) -> bool:
@@ -256,13 +299,13 @@ class VoskWakeWord:
             frame = np.clip(audio[start : start + chunk], -1.0, 1.0)
             pcm = (frame * 32767).astype(np.int16).tobytes()
             if recognizer.AcceptWaveform(pcm):
-                result = json.loads(recognizer.Result())
+                result = _parse_result(recognizer.Result())
                 text = result.get("text", "")
                 if text:
                     transcripts.append(text)
                 if self._match(text, result.get("result", [])):
                     return True, transcripts
-        final = json.loads(recognizer.FinalResult())
+        final = _parse_result(recognizer.FinalResult())
         text = final.get("text", "")
         if text:
             transcripts.append(text)

@@ -77,6 +77,8 @@ venom-assistant (${VERSION}) stable; urgency=medium
   * Assistant de configuration « venom setup » et clés API au trousseau.
   * Fournisseur LLM local Ollama ou en ligne compatible OpenAI.
   * Cycle vocal veille/quitter et synthèse Piper en Python.
+  * Réveil Vosk : locale numérique C (JSON Vosk sous Qt en français).
+  * Groq : modèle gpt-oss-20b par défaut et repli sans outils.
 
  -- Carlos Assemou <assemou007@users.noreply.github.com>  $(date -R)
 EOF

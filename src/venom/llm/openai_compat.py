@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 
@@ -12,6 +13,8 @@ from venom import secrets
 from venom.config import LLMConfig
 from venom.llm.base import LLMError, LLMResponse, Message, ToolCall
 from venom.llm.catalog import canonical_provider, preset_for
+
+logger = logging.getLogger(__name__)
 
 LOCAL_PLACEHOLDERS = {
     "",
@@ -39,6 +42,7 @@ class OpenAICompatLLM:
         self.base_url = cfg.base_url.rstrip("/")
         self.api_key_env = cfg.api_key_env
         self.requires_key = True
+        self._tools_unsupported = False
 
         preset = preset_for(self.provider)
         if preset:
@@ -94,11 +98,28 @@ class OpenAICompatLLM:
             }
         return {"role": message.role, "content": message.content}
 
+    def _post(self, payload: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+        try:
+            return httpx.post(
+                f"{self.base_url}/chat/completions",
+                json=payload,
+                headers=headers,
+                timeout=httpx.Timeout(self.cfg.timeout_s, connect=10.0),
+            )
+        except httpx.ConnectError as exc:
+            raise LLMError(
+                f"Impossible de joindre le fournisseur LLM sur {self.base_url}."
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise LLMError("Le fournisseur LLM met trop de temps à répondre.") from exc
+
     def chat(
         self,
         messages: list[Message],
         tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
+        if self._tools_unsupported:
+            tools = None
         payload: dict[str, Any] = {
             "model": self.cfg.model,
             "messages": [self._message(m) for m in messages],
@@ -112,19 +133,19 @@ class OpenAICompatLLM:
         api_key = self._api_key()
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        try:
-            response = httpx.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                headers=headers,
-                timeout=httpx.Timeout(self.cfg.timeout_s, connect=10.0),
-            )
-        except httpx.ConnectError as exc:
-            raise LLMError(
-                f"Impossible de joindre le fournisseur LLM sur {self.base_url}."
-            ) from exc
-        except httpx.TimeoutException as exc:
-            raise LLMError("Le fournisseur LLM met trop de temps à répondre.") from exc
+        response = self._post(payload, headers)
+        if tools and response.status_code == 400:
+            error_text = response.text.lower()
+            if "not supported" in error_text and (
+                "tool" in error_text or "function" in error_text
+            ):
+                logger.warning(
+                    "Le modèle %s ne gère pas le tool calling ; réponse sans outils.",
+                    self.cfg.model,
+                )
+                self._tools_unsupported = True
+                payload.pop("tools", None)
+                response = self._post(payload, headers)
 
         if response.status_code == 401:
             raise LLMError(

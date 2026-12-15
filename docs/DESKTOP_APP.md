@@ -58,7 +58,7 @@ texte. Aucun audio brut ne quitte le processus.
 
 ```bash
 ./packaging/build_deb.sh
-sudo apt install ./dist/venom-assistant_0.2.0_amd64.deb
+sudo apt install ./dist/venom-assistant_0.2.1_amd64.deb
 venom setup
 ```
 
@@ -111,8 +111,9 @@ uv run pytest
 
 - `tests/test_desktop.py` : rendu HUD, fenêtre, signaux (offscreen).
 - `tests/test_voice_loop.py` : intentions, appels agent/TTS sans micro.
+- `tests/test_wake.py` : normalisation Vosk, variantes du réveil, locale numérique.
 - `tests/test_intents.py` : phrases de session.
-- `tests/test_llm_catalog.py` : presets, listes de modèles, clé keyring.
+- `tests/test_llm_catalog.py` : presets, listes de modèles, clé keyring, repli sans outils.
 - `tests/test_config_save.py` : permissions, round-trip, autostart.
 
 Vérification visuelle headless :
@@ -123,6 +124,18 @@ VENOM_DESKTOP_SCREENSHOT=/tmp/venom.png \
 VENOM_DESKTOP_AUTOCLOSE_MS=2500 \
 uv run venom-app --no-voice
 ```
+
+## Dépannage
+
+- `Expecting property name enclosed in double quotes` dans `venom.log` :
+  Vosk a formaté ses nombres avec la locale de la session (`0,985` au lieu de
+  `0.985`). `force_c_numeric_locale()` dans `voice/wake.py` force
+  `LC_NUMERIC=C` avant chaque reconnaissance ; ne pas la retirer. QT peut
+  réimposer `fr_FR` au démarrage, d'où l'appel dans `_recognizer()`.
+- Erreur 400 « tool calling is not supported » : le modèle choisi n'expose
+  pas les outils. `venom setup` privilégie désormais `openai/gpt-oss-20b` chez
+  Groq et signale les modèles sans outils ; à défaut, Venom retente la requête
+  sans outils (date, web, Home Assistant et agenda sont alors indisponibles).
 
 ## Limites connues
 

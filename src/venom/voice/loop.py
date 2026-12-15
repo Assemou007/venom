@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -24,6 +25,8 @@ from venom.voice.wake import WakeWord
 
 AUDIO_INTERVAL_S = 1.0 / 15.0
 SESSION_ACTIONS = {"hide", "quit"}
+
+logger = logging.getLogger(__name__)
 
 
 class VoiceLoopStopped(Exception):
@@ -188,6 +191,13 @@ class VoiceLoop:
                 self._stop.wait(2.0)
             except LLMError as exc:
                 print(f"Erreur du modèle : {exc}")
+                self._state("error", str(exc))
+                if once:
+                    return
+                self._stop.wait(2.0)
+            except Exception as exc:  # noqa: BLE001 - la veille ne doit pas mourir
+                logger.exception("Erreur inattendue dans la boucle vocale")
+                print(f"Erreur inattendue : {exc}")
                 self._state("error", str(exc))
                 if once:
                     return

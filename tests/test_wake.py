@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,29 @@ from venom.voice.wake import (
     phrase_variants,
     vosk_model_ready,
 )
+
+
+def test_force_c_numeric_locale_for_vosk() -> None:
+    previous = locale.setlocale(locale.LC_NUMERIC)
+    try:
+        try:
+            locale.setlocale(locale.LC_NUMERIC, "fr_FR.UTF-8")
+        except locale.Error:
+            pytest.skip("locale fr_FR indisponible")
+        wake.force_c_numeric_locale()
+        assert locale.setlocale(locale.LC_NUMERIC) == "C"
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, previous)
+
+
+def test_parse_result_ignores_malformed_json() -> None:
+    assert wake._parse_result('{"text": "hey",}') == {}
+    assert wake._parse_result('{"text": "hey venom"}') == {"text": "hey venom"}
+
+
+def test_parse_result_accepts_french_decimal_comma() -> None:
+    raw = '{\n  "result" : [{\n      "conf" : 0,985600\n    }],\n  "text" : "hey venom"\n}'
+    assert wake._parse_result(raw)["text"] == "hey venom"
 
 
 def test_normalize_text_removes_accents_and_punctuation() -> None:

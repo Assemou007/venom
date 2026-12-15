@@ -726,7 +726,7 @@ def setup(
         PRESETS,
         canonical_provider,
         default_model,
-        list_models,
+        list_model_infos,
     )
 
     cfg = _load(config)
@@ -822,24 +822,41 @@ def setup(
             )
 
     model_key = typed_key or secrets.get_api_key(provider)
+    model_infos = []
     models: list[str] = []
     if not defaults:
         try:
             with console.status("[dim]Recherche des modèles disponibles…[/dim]"):
-                models = list_models(provider, cfg.llm.base_url, model_key)
+                model_infos = list_model_infos(provider, cfg.llm.base_url, model_key)
+            models = [info.name for info in model_infos]
         except ValueError as exc:
             console.print(f"[yellow]{escape(str(exc))}[/yellow]")
     if models:
         console.print("[dim]Modèles disponibles :[/dim]")
-        for name in models[:20]:
-            console.print(f"  · {name}")
+        for info in model_infos[:20]:
+            marker = " [yellow](sans outils)[/yellow]" if info.supports_tools is False else ""
+            console.print(f"  · {info.name}{marker}")
         if len(models) > 20:
             console.print(f"  · … et {len(models) - 20} autres")
+        tool_models = [
+            info.name for info in model_infos if info.supports_tools is True
+        ]
         preferred = default_model(provider)
-        if current_provider == provider and cfg.llm.model in models:
+        current_ok = current_provider == provider and cfg.llm.model in models
+        if current_ok and not any(
+            info.name == cfg.llm.model and info.supports_tools is False
+            for info in model_infos
+        ):
             default = cfg.llm.model
-        elif preferred and preferred in models:
+        elif preferred and preferred in tool_models:
             default = preferred
+        elif preset.preferred_models:
+            default = next(
+                (name for name in preset.preferred_models if name in tool_models),
+                tool_models[0] if tool_models else models[0],
+            )
+        elif tool_models:
+            default = tool_models[0]
         else:
             default = models[0]
     elif current_provider == provider:

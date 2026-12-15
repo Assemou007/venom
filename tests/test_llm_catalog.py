@@ -5,7 +5,13 @@ import pytest
 
 from venom.config import LLMConfig
 from venom.llm import build_llm
-from venom.llm.catalog import canonical_provider, default_model, list_models, preset_for
+from venom.llm.catalog import (
+    canonical_provider,
+    default_model,
+    list_model_infos,
+    list_models,
+    preset_for,
+)
 from venom.llm.openai_compat import OpenAICompatLLM
 
 
@@ -28,7 +34,8 @@ def test_presets_and_defaults():
     assert preset is not None
     assert preset.base_url.startswith("https://openrouter.ai")
     assert preset.requires_key is True
-    assert default_model("groq")
+    assert default_model("groq") == "openai/gpt-oss-20b"
+    assert default_model("groq") in preset_for("groq").preferred_models
     assert preset_for("ollama").requires_key is False
 
 
@@ -63,6 +70,78 @@ def test_list_models_ollama(monkeypatch):
 
     monkeypatch.setattr(httpx, "get", fake_get)
     assert list_models("ollama", "http://127.0.0.1:11434") == ["llama", "qwen"]
+
+
+def test_list_model_infos_exposes_tool_support(monkeypatch):
+    def fake_get(url, headers=None, timeout=None):
+        request = httpx.Request("GET", url)
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "data": [
+                    {
+                        "id": "openai/gpt-oss-20b",
+                        "supported_features": ["tools", "json_mode"],
+                    },
+                    {"id": "allam-2-7b", "supported_features": ["json_mode"]},
+                    {
+                        "id": "modele-parametres-objets",
+                        "supported_parameters": [{"name": "tools"}],
+                    },
+                    {"id": "modele-sans-metadonnees"},
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    infos = list_model_infos("groq", "https://example.test/v1", "secret")
+    by_name = {info.name: info.supports_tools for info in infos}
+    assert by_name["openai/gpt-oss-20b"] is True
+    assert by_name["allam-2-7b"] is False
+    assert by_name["modele-parametres-objets"] is True
+    assert by_name["modele-sans-metadonnees"] is None
+
+
+def test_tool_calling_unsupported_retries_without_tools(monkeypatch):
+    payloads = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        payloads.append(dict(json or {}))
+        request = httpx.Request("POST", url)
+        if len(payloads) == 1:
+            return httpx.Response(
+                400,
+                request=request,
+                json={
+                    "error": {
+                        "message": "`tool calling` is not supported with this model"
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            request=request,
+            json={"choices": [{"message": {"content": "Bonjour"}}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    llm = OpenAICompatLLM(
+        LLMConfig(
+            provider="custom",
+            base_url="https://example.test/v1",
+            model="sans-outils",
+            api_key_env="",
+        )
+    )
+    tools = [{"type": "function", "function": {"name": "date"}}]
+    response = llm.chat([], tools=tools)
+    assert response.content == "Bonjour"
+    assert "tools" in payloads[0]
+    assert "tools" not in payloads[1]
+
+    llm.chat([], tools=tools)
+    assert "tools" not in payloads[2]
 
 
 def test_openai_key_from_keyring(monkeypatch):

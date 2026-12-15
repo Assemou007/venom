@@ -73,7 +73,7 @@ Le paquet embarque Python, Qt, Whisper, Vosk et Piper : rien à installer à la
 main, hormis les bibliothèques audio système.
 
 ```bash
-sudo apt install ./venom-assistant_0.2.0_amd64.deb
+sudo apt install ./venom-assistant_0.2.1_amd64.deb
 venom setup          # modèle, clé éventuelle, voix, réveil, autostart
 ```
 
@@ -185,6 +185,11 @@ l'agenda, `caldav_url` est prioritaire sur `ics_path`.
 OpenAI. La clé est demandée masquée puis stockée dans le trousseau système
 (`keyring`) ; elle n'apparaît jamais dans `config.yaml`. La fenêtre Réglages
 permet de changer de fournisseur et de lister les modèles disponibles.
+
+Choisis de préférence un modèle qui déclare le *tool calling* (chez Groq,
+`openai/gpt-oss-20b` par défaut). `venom setup` marque les modèles sans outils ;
+Venom sait encore répondre sans eux, mais la date, le web, Home Assistant et
+l'agenda deviennent indisponibles.
 
 ```yaml
 llm:

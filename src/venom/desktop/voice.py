@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from venom.config import Config
 from venom.desktop.services import LockedAgent
+
+logger = logging.getLogger(__name__)
 
 
 class VoiceSignals(QObject):
@@ -103,6 +106,7 @@ class VoiceWorker(QThread):
         try:
             loop.run()
         except Exception as exc:  # noqa: BLE001 - remonté à l'interface
+            logger.exception("Erreur de la boucle vocale")
             self.signals.failed.emit(f"Erreur de la boucle vocale : {exc}")
             self.signals.state_changed.emit("error", str(exc))
         finally:
