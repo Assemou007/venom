@@ -264,3 +264,30 @@ def init_config(path: str | Path | None = None, force: bool = False) -> tuple[Pa
     content = header + yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
     target.write_text(content, encoding="utf-8")
     return target, True
+
+
+def save_config(cfg: Config, path: str | Path | None = None) -> Path:
+    """Écrit la configuration de façon atomique, lisible par l'utilisateur seul.
+
+    Les clés API ne sont jamais écrites ici : elles vivent dans le trousseau.
+    """
+    target = (
+        Path(path).expanduser()
+        if path
+        else (Path(cfg.source).expanduser() if cfg.source else config_dir() / "config.yaml")
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = asdict(cfg)
+    data.pop("source", None)
+    header = (
+        "# Configuration Venom\n"
+        "# Générée par `venom setup`. Les clés API restent dans le trousseau.\n"
+        "# Documentation : README.md et docs/WAKE_WORD.md.\n\n"
+    )
+    content = header + yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.chmod(0o600)
+    temporary.replace(target)
+    cfg.source = str(target)
+    return target

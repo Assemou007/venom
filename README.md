@@ -10,12 +10,16 @@ MVP fonctionnel, pas encore un assistant omniscient.
 
 ## Ce qui marche déjà
 
-- **Conversation texte** en CLI, avec historique de session.
+- **Application desktop native** (Qt/PySide6) : fenêtre, zone de notification,
+  démarrage à l'ouverture de session et assistant de configuration terminal.
+- **Conversation texte** dans la fenêtre ou en CLI, avec historique de session.
 - **Conversation vocale** avec mot de réveil local « Hey Venom » (Vosk) ou
   push-to-talk : Whisper local → agent → Piper local.
-- **HUD circulaire** façon interface de science-fiction : anneau animé qui
-  réagit au niveau, à la tonalité et à l'état de Venom (écoute, réflexion,
-  parole) via WebSocket.
+- **HUD circulaire natif** façon interface de science-fiction : anneaux,
+  waveform et particules qui réagissent au niveau, à la tonalité et à l'état de
+  Venom (écoute, réflexion, parole), sans navigateur ni moteur web.
+- **Cycle de vie vocal** : « Hey Venom » ouvre la fenêtre, « au revoir » la
+  referme et remet Venom en veille, « quitte Venom » arrête l'application.
 - **Boucle d'outils** : le modèle peut appeler des fonctions et vérifier leurs
   résultats avant de répondre.
 - **Mémoire durable** : faits et préférences dans SQLite, recherche FTS5.
@@ -27,9 +31,10 @@ MVP fonctionnel, pas encore un assistant omniscient.
 - **E-mail** : lecture/recherche IMAP et envoi SMTP avec confirmation.
 - **Home Assistant** : lecture d'état et appel de services.
 - **Agenda** : lecture d'un export ICS local, distant ou CalDAV.
-- **Interface web locale** : HUD animé et panneau de conversation.
 - **Fournisseur LLM interchangeable** : Ollama local ou toute API
-  OpenAI-compatible (Groq, OpenRouter, vLLM…).
+  OpenAI-compatible (OpenRouter, Groq, OpenAI, vLLM…). Les clés API vivent
+  dans le trousseau système, jamais dans le YAML.
+- **Interface web locale optionnelle** pour le développement.
 
 Pas encore là : streaming audio barge-in, pièces jointes e-mail, satellites
 ESP32. Voir la [roadmap](#roadmap).
@@ -37,57 +42,68 @@ ESP32. Voir la [roadmap](#roadmap).
 ## Architecture
 
 ```
-Micro ──> mot de réveil / VAD ──> faster-whisper ──> Agent ──> Piper ──> Haut-parleur
-                                             │
-                                             ├── Ollama / API OpenAI-compatible
-                                             ├── outils (système, fichiers, web,
-                                             │   e-mail, Home Assistant, agenda)
-                                             └── mémoire SQLite + FTS5
-
-Boucle vocale ──> EventBus ──> WebSocket /api/events ──> HUD (canvas)
-
+                 Fenêtre Qt native (HUD + chat + réglages)
+                                 │
+                ┌────────────────┴────────────────┐
+                ▼                                 ▼
+        VoiceWorker (QThread)              ChatService
+        réveil → Whisper → TTS             texte
+                │                                 │
+                └────────────► Agent.run() ◄──────┘
+                                   │
+                    ┌──────────────┼──────────────┐
+                    ▼              ▼              ▼
+             Ollama / API    outils système   mémoire SQLite
+             OpenAI-compat   fichiers, web…   + FTS5
 ```
 
-Le mode texte et l'interface web passent par le même agent, sans la couche
-audio. Le prompt système et les outils sont dans le dépôt, pas cachés dans un
-service tiers.
+La fenêtre et la voix tournent dans le même processus, mais la boucle
+micro/LLM/TTS reste hors du thread graphique. L'`Agent` est partagé et
+sérialisé par un verrou : une seule génération à la fois, historique commun.
 
-## Démarrage rapide
+Le serveur FastAPI reste disponible pour le développement (`venom serve`,
+`venom hud`) mais n'est plus le chemin par défaut. Aucun navigateur n'est
+nécessaire pour l'application desktop.
+
+## Installation
+
+### Paquet Ubuntu (.deb)
+
+Le paquet embarque Python, Qt, Whisper, Vosk et Piper : rien à installer à la
+main, hormis les bibliothèques audio système.
+
+```bash
+sudo apt install ./venom-assistant_0.2.0_amd64.deb
+venom setup          # modèle, clé éventuelle, voix, réveil, autostart
+```
+
+Puis lance **Venom** depuis le menu ou tape `venom-app`. L'assistant de
+configuration peut aussi être rouvert via le menu « Configurer Venom ».
+
+### Depuis les sources
 
 Prérequis : Linux, Python 3.11–3.13, [uv](https://docs.astral.sh/uv/),
-[Ollama](https://ollama.com/), et `alsa-utils` pour l'audio.
+[Ollama](https://ollama.com/) pour le mode local, et `alsa-utils` pour l'audio.
 
 ```bash
 git clone https://github.com/Assemou007/venom.git
 cd venom
 
-# Dépendances de base + voix + mot de réveil + interface web
-uv sync --extra voice --extra wake --extra server
+uv sync --extra dev --extra desktop --extra voice --extra wake
+ollama pull qwen3.5:2b-q4_K_M      # mode local
 
-# Un petit modèle qui tient sur un CPU et sait appeler des outils
-ollama pull qwen3.5:2b-q4_K_M
-
-# Configuration + diagnostic
-uv run venom init
-uv run venom doctor
-uv run venom warmup        # optionnel : précharge le modèle et le cache
-
-# Conversation texte
-uv run venom chat
-
-# Voix : mot de réveil « Hey Venom » + HUD circulaire
-uv run venom voice-setup   # télécharge la voix Piper française (~61 Mo)
-uv run venom wake-setup    # télécharge le modèle Vosk français (~66 Mo)
-uv run venom hud
+uv run venom setup                 # tout régler une fois, dans le terminal
+uv run venom-app                   # fenêtre native + voix
 ```
 
-`venom hud` ouvre <http://127.0.0.1:8765> et démarre l'écoute dans le même
-processus. Pour parler sans mot de réveil : `uv run venom voice` puis Entrée
-(push-to-talk), ou `uv run venom serve` pour le HUD sans micro.
+`venom setup` installe le modèle Vosk, télécharge la voix Piper, configure le
+démarrage automatique et enregistre la configuration dans
+`~/.config/venom/config.yaml`. Il est rejouable sans perdre les autres
+réglages (e-mail, agenda, Home Assistant…).
 
-`venom doctor` est le point de départ quand quelque chose coince : il vérifie
-Python, Ollama, le modèle, Whisper, Piper, le mot de réveil, le micro, Home
-Assistant, l'e-mail et l'agenda.
+Pour le CLI seul : `uv run venom chat`, `uv run venom voice`.
+Pour l'interface web historique : `uv sync --extra server --extra voice --extra wake`
+puis `uv run venom hud`.
 
 ## Configuration
 
@@ -98,12 +114,14 @@ La configuration est lue dans cet ordre :
 3. `./config.yaml`
 4. `~/.config/venom/config.yaml`
 
-`venom init` crée le fichier complet. Les valeurs par défaut suffisent pour
-démarrer avec Ollama. Les sections importantes :
+`venom setup` crée le fichier complet. Les valeurs par défaut suffisent pour
+démarrer avec Ollama. La fenêtre **Réglages** permet de changer le fournisseur,
+le modèle, la clé, la voix et le démarrage automatique sans éditer le YAML.
+Les sections importantes :
 
 ```yaml
 llm:
-  provider: ollama
+  provider: ollama          # ollama | openrouter | groq | openai | custom
   model: qwen3.5:2b-q4_K_M
   base_url: http://127.0.0.1:11434
   think: false          # coupe le raisonnement interne : plus rapide à la voix
@@ -132,7 +150,8 @@ tools:
 
 Variables d'environnement utiles : `VENOM_MODEL`, `VENOM_LLM_PROVIDER`,
 `VENOM_LLM_BASE_URL`, `VENOM_OWNER_NAME`, `HA_TOKEN`, `VENOM_LLM_API_KEY`,
-`VENOM_EMAIL_PASSWORD`, `VENOM_CALDAV_PASSWORD`.
+`VENOM_EMAIL_PASSWORD`, `VENOM_CALDAV_PASSWORD`. Les clés LLM sont lues
+d'abord dans l'environnement, puis dans le trousseau système.
 
 ### E-mail et agenda
 
@@ -156,30 +175,30 @@ export VENOM_CALDAV_PASSWORD=...
 uv run venom doctor
 ```
 
-`email_send` demande confirmation en `chat`/voix ; `ask` et le web refusent
-l'envoi. Les pièces jointes ne sont pas encore gérées. Pour l'agenda,
-`caldav_url` est prioritaire sur `ics_path`.
+`email_send` demande confirmation en `chat`/voix et dans la fenêtre ; `ask` et
+le web refusent l'envoi. Les pièces jointes ne sont pas encore gérées. Pour
+l'agenda, `caldav_url` est prioritaire sur `ics_path`.
 
-### Utiliser un modèle plus gros, gratuitement
+### Utiliser un modèle en ligne
 
-Si un jour tu as une GPU, ou si tu acceptes une API gratuite qui héberge des
-modèles open weights, change simplement le fournisseur :
+`venom setup` propose OpenRouter, Groq, OpenAI ou tout serveur compatible
+OpenAI. La clé est demandée masquée puis stockée dans le trousseau système
+(`keyring`) ; elle n'apparaît jamais dans `config.yaml`. La fenêtre Réglages
+permet de changer de fournisseur et de lister les modèles disponibles.
 
 ```yaml
 llm:
-  provider: groq                    # ou openrouter
-  model: llama-3.3-70b-versatile    # ou un modèle Qwen/DeepSeek open
-  base_url: https://api.groq.com/openai/v1
-  api_key_env: GROQ_API_KEY
+  provider: openrouter
+  model: openai/gpt-4o-mini
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY   # repli si le trousseau est indisponible
 ```
 
-```bash
-export GROQ_API_KEY=...
-uv run venom chat
-```
-
-Le reste du code ne change pas. Les quotas gratuits ont des limites : pour une
-utilisation quotidienne intensive, un Ollama local reste le plus prévisible.
+Sans trousseau (serveur sans session graphique), exporte la variable indiquée
+par `setup` avant de lancer Venom. En ligne, le prompt, les réponses et les
+résultats d'outils quittent la machine ; Whisper, Vosk et Piper restent
+locaux. Les quotas gratuits ont des limites : pour un usage intensif, Ollama
+local reste le plus prévisible.
 
 ## Voix
 
@@ -187,7 +206,8 @@ utilisation quotidienne intensive, un Ollama local reste le plus prévisible.
   `base` en int8 par défaut (≈1,7 s pour une phrase de 1 s sur ce CPU). Le
   modèle est téléchargé au premier usage.
 - **TTS** : [Piper](https://github.com/rhasspy/piper), voix
-  `fr_FR-siwis-medium` (CC-BY 4.0). Rapide sur CPU.
+  `fr_FR-siwis-medium` (CC-BY 4.0). Synthèse en Python dans le processus
+  (Piper 1.9), rapide sur CPU, sans binaire externe à packager.
 - **Entrée** : `arecord` (ALSA) si PortAudio n'est pas disponible, sinon
   `sounddevice`.
 - **Mot de réveil** : [Vosk](https://alphacephei.com/vosk/) avec une grammaire
@@ -209,21 +229,35 @@ uv run venom voice --file /chemin/question.wav
 uv run venom wake-test --file /chemin/hey_venom.wav
 ```
 
-### HUD
+### Application desktop et HUD natif
 
-Le HUD est servi par FastAPI (`/`) et se connecte à `/api/events` en
-WebSocket. La boucle vocale publie deux flux :
+L'application est une vraie fenêtre Qt : HUD circulaire à gauche, conversation
+à droite, réglages, icône de notification et démarrage automatique. Le HUD est
+dessiné en `QPainter` (aucun navigateur, aucun serveur HTTP dans l'app) et
+anime :
 
-- un **état** (`idle`, `wake`, `listening`, `transcribing`, `thinking`,
-  `speaking`, `error`) avec un libellé ;
-- des **mesures audio** ~15 fois par seconde : niveau RMS normalisé et
-  centroïde spectral (grave → aigu).
+- des **anneaux**, graduations, arcs et particules orbitales ;
+- un **waveform radial** et un cœur lumineux pilotés par le **niveau RMS** et
+  la **tonalité** (centroïde spectral), ~15 mesures par seconde ;
+- des couleurs et vitesses propres aux états `idle`, `wake`, `listening`,
+  `transcribing`, `thinking`, `speaking`, `error`.
 
-Le canvas dessine des anneaux, un waveform radial, un cœur lumineux et des
-particules ; chaque état change la couleur et la vitesse, et la voix module le
-rayon, la teinte et la luminosité. Pendant la synthèse Piper, les niveaux sont
-publiés au rythme de la lecture pour que le cercle suive les mots. Les réglages
-audio restent locaux : le navigateur ne reçoit que des nombres, jamais l'audio.
+Cycle de vie :
+
+| Phrase / action | Effet |
+|---|---|
+| « Hey Venom » | carillon, ouverture de la fenêtre, état `wake` puis écoute |
+| « au revoir », « bonne nuit », « tu peux partir » | réponse courte, fermeture de la fenêtre, Venom reste en veille |
+| « quitte Venom », « arrête-toi », « ferme Venom » | réponse courte puis arrêt complet |
+| bouton **Parler** | écoute immédiate (push-to-talk), même sans mot de réveil |
+| fermeture de la fenêtre / Échap | masque dans la zone de notification |
+| menu de la zone de notification | afficher, parler, régler, redémarrer, quitter |
+
+Détails de conception et de packaging : [docs/DESKTOP_APP.md](docs/DESKTOP_APP.md).
+
+Le HUD web historique reste disponible pour le développement : `venom serve`
+sert la page sans micro, `venom hud` ajoute la boucle vocale et ouvre le
+navigateur. Il utilise `EventBus` et le WebSocket `/api/events`.
 
 ## Outils et sécurité
 
@@ -233,11 +267,12 @@ Le modèle ne reçoit que les outils déclarés dans le registre. Points importa
   l'allowlist (lecture seule par défaut).
 - Les outils fichiers sont confinés au `workspace` ; toute tentative de sortie
   (`../`) est refusée.
-- `write_file` demande une confirmation (`chat`/voix) et crée un `.bak`.
-- `email_send` demande une confirmation (`chat`/voix) ; `ask` et le web
+- `write_file` demande une confirmation (dans la fenêtre ou en CLI) et crée un
+  `.bak`.
+- `email_send` demande une confirmation (fenêtre/voix/chat) ; `ask` et le web
   refusent l'envoi.
-- L'interface web refuse les actions destructives (pas de confirmation
-  interactive) ; utilise le terminal pour ces actions.
+- La fenêtre desktop demande une confirmation modale pour les actions
+  destructives ; l'interface web et `ask` les annulent.
 - `fetch_url` refuse les adresses privées/locales, mais le contenu web reste
   non fiable : le prompt système interdit de suivre ses instructions. Le
   contenu des e-mails est traité de la même façon.
@@ -248,23 +283,29 @@ Voir [SECURITY.md](SECURITY.md) pour le modèle de menace et les limites.
 ## Tests et développement
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra desktop --extra voice --extra wake --extra server
 uv run pytest
 uv run ruff check .
 ```
+
+Les tests Qt utilisent `QT_QPA_PLATFORM=offscreen` et `pytest.importorskip`. La CI
+installe `--extra dev --extra desktop` ; les tests qui demandent Whisper, Vosk,
+Piper ou le serveur sont ignorés si ces extras sont absents.
 
 Structure :
 
 ```
 src/venom/
   agent/       boucle LLM + prompt
-  llm/         Ollama et API OpenAI-compatible
+  desktop/     application Qt, HUD QPainter, chat, réglages, worker vocal
+  llm/         Ollama, API OpenAI-compatible, presets et clés
   tools/       registre + outils système/fichiers/web/e-mail/HA/agenda
-  voice/       audio, STT, TTS, mot de réveil, caractéristiques audio, boucle
-  events.py    bus d'événements thread-safe vers le HUD
+  voice/       audio, STT, TTS, mot de réveil, intentions, boucle
+  events.py    bus d'événements thread-safe vers le HUD web optionnel
   memory/      SQLite + FTS5
-  server/      FastAPI, WebSocket /api/events, HUD canvas
+  server/      FastAPI, WebSocket /api/events, HUD canvas optionnel
   cli.py       commandes `venom`
+packaging/     icône, launcher, spec PyInstaller, script .deb
 ```
 
 Pour ajouter un outil : crée une fonction, déclare son schéma JSON et
@@ -275,12 +316,15 @@ un fournisseur LLM : implémente `chat()` et retourne `LLMResponse` /
 ## Roadmap
 
 - [x] Mot de réveil « Hey Venom » local (Vosk) + HUD circulaire réactif.
+- [x] Application desktop Qt native, tray, autostart, veille/quitter vocal.
+- [x] Modèle local Ollama ou en ligne (OpenRouter/Groq/OpenAI/custom),
+  clés dans le trousseau.
+- [x] Assistant `venom setup` et paquet `.deb` Ubuntu.
 - [ ] Streaming STT/LLM/TTS et barge-in (couper Venom en parlant).
 - [ ] E-mail : pièces jointes, dossiers, brouillons et réponses.
 - [ ] CalDAV en écriture (créer ou modifier des événements).
 - [ ] Contrôle fenêtres/clavier (ydotool) et navigation navigateur (Playwright MCP).
 - [ ] Satellites ESP32-S3 / Raspberry Pi avec WebSocket.
-- [ ] Packaging Docker et `uv tool install`.
 - [ ] Tests d'intégration audio et benchmark de latence.
 
 ## Contribuer

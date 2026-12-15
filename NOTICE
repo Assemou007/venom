@@ -9,6 +9,9 @@ Le code de Venom est sous licence MIT (voir LICENSE).
 - **faster-whisper** : MIT — https://github.com/SYSTRAN/faster-whisper
 - **Whisper** : MIT — https://github.com/openai/whisper
 - **Piper** : MIT — https://github.com/rhasspy/piper
+- **espeak-ng** : GPLv3 — https://github.com/espeak-ng/espeak-ng — phonémisation
+  utilisée par Piper ; le paquet `.deb` embarque ses données et sa bibliothèque
+  de pont.
 - **Voix `fr_FR-siwis-medium`** : issue du dataset SIWIS, licence CC-BY 4.0.
   Crédit : SIWIS (University of Edinburgh) / voix Piper.
   https://datashare.is.ed.ac.uk/handle/10283/2353
@@ -17,11 +20,24 @@ Le code de Venom est sous licence MIT (voir LICENSE).
 - **Modèle Vosk français `vosk-model-small-fr-0.22`** : distribué par
   Alpha Cephei — https://alphacephei.com/vosk/models
 - **Ollama** : MIT — https://github.com/ollama/ollama
+- **Qt / PySide6** : Qt sous LGPLv3/GPLv3 (ou licence commerciale), bindings
+  PySide6 sous LGPLv3 — https://www.qt.io/qt-for-python — bibliothèques Qt
+  embarquées dans le bundle, remplacement possible en rebuildant le paquet.
+- **keyring** : MIT — https://github.com/jaraco/keyring
+- **SecretStorage / jeepney** : BSD-3-Clause / MIT — accès D-Bus au trousseau
+  système.
+- **PyInstaller** : GPLv2 avec exception de distribution des bundles —
+  https://pyinstaller.org/
+- **FFmpeg (via PyAV / faster-whisper)** : LGPL/GPL selon la configuration —
+  https://ffmpeg.org/
+- **PortAudio** : MIT (optionnel, utilisé par `sounddevice` s'il est présent).
 
 ## Services optionnels
 
 - **Home Assistant** : API locale, projet open source.
 - **SearXNG** : moteur de recherche open source, si configuré.
 - **Wikipédia** : API publique, contenus sous CC BY-SA.
+- **OpenRouter, Groq, OpenAI** : services tiers optionnels, soumis à leurs
+  propres conditions ; aucune clé n'est fournie avec Venom.
 
 Venom n'est affilié à aucun de ces projets ni à Marvel.

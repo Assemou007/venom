@@ -19,7 +19,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from venom import __version__
-from venom.config import Config, data_dir, init_config, load_config
+from venom.config import Config, data_dir, init_config, load_config, save_config
 from venom.events import EventBus
 from venom.llm.base import LLMError, ToolCall
 from venom.llm.ollama import OllamaLLM
@@ -205,7 +205,7 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
     if cfg.source:
         add("Configuration", "ok", cfg.source)
     else:
-        add("Configuration", "warn", "valeurs par défaut — lance `venom init`")
+        add("Configuration", "warn", "valeurs par défaut — lance `venom setup`")
 
     try:
         data_dir().mkdir(parents=True, exist_ok=True)
@@ -236,14 +236,27 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
         else:
             add("Ollama + modèle", "ok", f"{cfg.llm.model} sur {cfg.llm.base_url}")
     else:
-        key = os.environ.get(cfg.llm.api_key_env, "")
-        add(
-            "Fournisseur LLM",
-            "ok" if key else "fail",
-            f"{provider} / {cfg.llm.model}"
-            + ("" if key else f" — clé `{cfg.llm.api_key_env}` manquante"),
-            critical=not bool(key),
-        )
+        from venom import secrets
+        from venom.llm.catalog import canonical_provider, preset_for
+
+        provider = canonical_provider(provider)
+        preset = preset_for(provider)
+        key = (
+            os.environ.get(cfg.llm.api_key_env, "").strip()
+            if cfg.llm.api_key_env
+            else ""
+        ) or (secrets.get_api_key(provider) or "")
+        requires_key = preset.requires_key if preset else True
+        ok = bool(key) or not requires_key
+        detail = f"{provider} / {cfg.llm.model}"
+        if not key and requires_key:
+            detail += f" — clé `{cfg.llm.api_key_env}` absente (trousseau ou env)"
+        add("Fournisseur LLM", "ok" if ok else "fail", detail, critical=not ok)
+
+    if importlib.util.find_spec("PySide6"):
+        add("Application desktop", "ok", "Qt / PySide6")
+    else:
+        add("Application desktop", "warn", "PySide6 absent — `uv sync --extra desktop`")
 
     if importlib.util.find_spec("faster_whisper"):
         add("STT (faster-whisper)", "ok", f"modèle {cfg.stt.model} (téléchargé au 1er usage)")
@@ -252,14 +265,16 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
 
     from venom.voice.tts import voice_paths
 
+    python_tts = importlib.util.find_spec("piper_tts") is not None
     binary = shutil.which("piper") or str(Path(sys.executable).with_name("piper"))
     model_path, _ = voice_paths(cfg.tts.voice)
-    if not Path(binary).is_file():
-        add("TTS (Piper)", "warn", "binaire absent — `uv sync --extra voice`")
+    if not python_tts and not Path(binary).is_file():
+        add("TTS (Piper)", "warn", "module absent — `uv sync --extra voice`")
     elif not model_path.is_file():
         add("TTS (Piper)", "warn", f"voix absente — `venom voice-setup` ({model_path})")
     else:
-        add("TTS (Piper)", "ok", f"{cfg.tts.voice} / {model_path}")
+        mode = "Python" if python_tts else "binaire"
+        add("TTS (Piper)", "ok", f"{cfg.tts.voice} / {model_path} ({mode})")
 
     try:
         from venom.voice.audio import audio_backend, input_devices
@@ -399,7 +414,7 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
     if criticals:
         console.print("[red]Corrige les erreurs critiques avant de lancer Venom.[/red]")
         raise typer.Exit(1)
-    console.print("[green]Prêt.[/green] Lance `venom chat` ou `venom voice`.")
+    console.print("[green]Prêt.[/green] Lance `venom-app` ou `venom chat`.")
 
 
 @app.command("voice-setup")
@@ -505,7 +520,7 @@ def wake_setup(config: Path | None = CONFIG_OPTION) -> None:
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(1) from exc
     console.print(f"[green]Mot de réveil prêt :[/] {path}")
-    console.print("Lance `venom voice` ou `venom hud`.")
+    console.print("Lance `venom-app` (fenêtre) ou `venom voice` (terminal).")
 
 
 @app.command("wake-test")
@@ -689,6 +704,239 @@ def warmup(config: Path | None = CONFIG_OPTION) -> None:
         raise typer.Exit(1) from exc
     elapsed = time.perf_counter() - started
     console.print(f"[green]Modèle prêt en {elapsed:.1f} s.[/green]")
+
+
+@app.command()
+def setup(
+    config: Path | None = CONFIG_OPTION,
+    defaults: bool = typer.Option(
+        False,
+        "--defaults",
+        help="Accepte les valeurs par défaut sans poser de questions.",
+    ),
+    skip_download: bool = typer.Option(
+        False,
+        "--skip-download",
+        help="N'installe pas les modèles Vosk/Piper.",
+    ),
+) -> None:
+    """Configure tout Venom une seule fois : modèle, voix, réveil, autostart."""
+    from venom import autostart, secrets
+    from venom.llm.catalog import (
+        PRESETS,
+        canonical_provider,
+        default_model,
+        list_models,
+    )
+
+    cfg = _load(config)
+    console.print(
+        Panel.fit(
+            "[bold magenta]Configuration de Venom[/]\n"
+            "Modèle local ou en ligne, mot de réveil, voix, démarrage automatique.\n"
+            "Rien n'est envoyé en ligne sans ton accord.",
+            border_style="magenta",
+        )
+    )
+
+    def ask(prompt: str, default: str) -> str:
+        if defaults:
+            return default
+        return typer.prompt(prompt, default=default)
+
+    def confirm(prompt: str, default: bool = True) -> bool:
+        if defaults:
+            return default
+        return typer.confirm(prompt, default=default)
+
+    cfg.owner_name = ask("Ton prénom (facultatif)", cfg.owner_name or "").strip()
+    cfg.name = ask("Nom de l'assistant", cfg.name or "Venom").strip() or "Venom"
+
+    provider_keys = ["ollama", "openrouter", "groq", "openai", "custom"]
+    current_provider = canonical_provider(cfg.llm.provider)
+    current_index = (
+        provider_keys.index(current_provider) + 1 if current_provider in provider_keys else 1
+    )
+    if not defaults:
+        console.print("\n[bold]Fournisseur du modèle[/]")
+        for index, key in enumerate(provider_keys, start=1):
+            console.print(f"  [cyan]{index}[/]  {PRESETS[key].label}")
+            console.print(f"     [dim]{PRESETS[key].hint}[/]")
+        choice = typer.prompt(
+            "Choix",
+            default=str(current_index),
+            type=int,
+        )
+        if choice < 1 or choice > len(provider_keys):
+            choice = current_index
+        provider = provider_keys[choice - 1]
+    else:
+        provider = current_provider if current_provider in PRESETS else "ollama"
+
+    preset = PRESETS[provider]
+    cfg.llm.provider = provider
+    if preset.base_url:
+        cfg.llm.base_url = preset.base_url
+    elif not cfg.llm.base_url:
+        cfg.llm.base_url = ask(
+            "URL compatible OpenAI (…/v1)", "http://127.0.0.1:8000/v1"
+        ).strip()
+    if provider == "custom" and not defaults:
+        cfg.llm.base_url = ask("URL du serveur", cfg.llm.base_url or "http://127.0.0.1:8000/v1")
+    if preset.api_key_env:
+        cfg.llm.api_key_env = preset.api_key_env
+
+    typed_key = ""
+    if preset.requires_key:
+        stored = secrets.get_api_key(provider)
+        if stored:
+            console.print(
+                f"[green]Clé {provider} déjà présente dans le trousseau.[/green]"
+            )
+            if confirm("La remplacer ?", default=False):
+                typed_key = typer.prompt(
+                    "Nouvelle clé API",
+                    hide_input=True,
+                    default="",
+                    show_default=False,
+                ).strip()
+        else:
+            typed_key = typer.prompt(
+                "Clé API",
+                hide_input=True,
+                default="",
+                show_default=False,
+            ).strip()
+        if typed_key:
+            if secrets.set_api_key(provider, typed_key):
+                console.print("[green]Clé enregistrée dans le trousseau système.[/green]")
+            else:
+                console.print(
+                    "[yellow]Trousseau indisponible : la clé n'a pas été écrite.[/yellow]\n"
+                    f"Exporte-la dans ton shell : [cyan]export {preset.api_key_env}=…[/cyan]"
+                )
+        elif not stored and not defaults:
+            console.print(
+                f"[yellow]Aucune clé saisie. Exporte {preset.api_key_env} "
+                "avant de lancer Venom.[/yellow]"
+            )
+
+    model_key = typed_key or secrets.get_api_key(provider)
+    models: list[str] = []
+    if not defaults:
+        try:
+            with console.status("[dim]Recherche des modèles disponibles…[/dim]"):
+                models = list_models(provider, cfg.llm.base_url, model_key)
+        except ValueError as exc:
+            console.print(f"[yellow]{escape(str(exc))}[/yellow]")
+    if models:
+        console.print("[dim]Modèles disponibles :[/dim]")
+        for name in models[:20]:
+            console.print(f"  · {name}")
+        if len(models) > 20:
+            console.print(f"  · … et {len(models) - 20} autres")
+        preferred = default_model(provider)
+        if current_provider == provider and cfg.llm.model in models:
+            default = cfg.llm.model
+        elif preferred and preferred in models:
+            default = preferred
+        else:
+            default = models[0]
+    elif current_provider == provider:
+        default = cfg.llm.model or default_model(provider)
+    else:
+        default = default_model(provider)
+    if default:
+        cfg.llm.model = ask("Modèle", default).strip() or default
+    elif not defaults:
+        chosen = ""
+        while not chosen:
+            chosen = typer.prompt("Modèle (identifiant exact)").strip()
+        cfg.llm.model = chosen
+
+    voice_enabled = confirm("\nActiver la voix (réveil, Whisper, Piper) ?", True)
+    if voice_enabled:
+        stt_choices = ["tiny", "base", "small", "medium"]
+        default_stt = cfg.stt.model if cfg.stt.model in stt_choices else "base"
+        if not defaults:
+            console.print(
+                "Transcription : [cyan]tiny[/] (rapide), [cyan]base[/] (équilibré), "
+                "[cyan]small[/] (précis, plus lent), [cyan]medium[/] (lourd)."
+            )
+        cfg.stt.model = ask("Modèle Whisper", default_stt)
+        if cfg.stt.model not in stt_choices:
+            cfg.stt.model = default_stt
+
+        use_tts = confirm("Faire parler Venom avec Piper ?", True)
+        cfg.tts.engine = "piper" if use_tts else "none"
+
+        use_wake = confirm("Écouter « Hey Venom » en continu ?", True)
+        cfg.voice.wake_engine = "vosk" if use_wake else "off"
+    else:
+        cfg.tts.engine = "none"
+        cfg.voice.wake_engine = "off"
+
+    if not skip_download:
+        if cfg.voice.wake_engine == "vosk":
+            try:
+                from venom.voice.wake import build_wake_word, install_vosk_model
+
+                path = install_vosk_model(progress=lambda message: console.print(f"[dim]{message}[/dim]"))
+                console.print(f"[green]Réveil prêt :[/] {path}")
+                build_wake_word(cfg.voice)
+            except Exception as exc:  # noqa: BLE001 - configuration incomplète
+                console.print(f"[yellow]Mot de réveil non installé : {escape(str(exc))}[/yellow]")
+        if cfg.tts.engine == "piper":
+            try:
+                from venom.voice.tts import download_voice
+
+                model, _ = download_voice(
+                    cfg.tts.voice, progress=lambda message: console.print(f"[dim]{message}[/dim]")
+                )
+                console.print(f"[green]Voix prête :[/] {model}")
+            except Exception as exc:  # noqa: BLE001 - configuration incomplète
+                console.print(f"[yellow]Voix non installée : {escape(str(exc))}[/yellow]")
+
+    enable_auto = confirm("Lancer Venom en veille à l'ouverture de session ?", True)
+    try:
+        if enable_auto:
+            target = autostart.enable_autostart()
+            console.print(f"[green]Démarrage automatique :[/] {target}")
+        else:
+            autostart.disable_autostart()
+    except Exception as exc:  # noqa: BLE001 - non bloquant
+        console.print(f"[yellow]Démarrage automatique impossible : {escape(str(exc))}[/yellow]")
+
+    try:
+        target = save_config(cfg, config)
+    except Exception as exc:  # noqa: BLE001 - erreur bloquante
+        console.print(f"[red]Enregistrement impossible : {escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+
+    console.print(
+        Panel.fit(
+            f"[green]Configuration enregistrée.[/]\n"
+            f"Fichier : {target}\n"
+            f"Modèle : {cfg.llm.provider} / {cfg.llm.model}\n"
+            f"Réveil : {cfg.voice.wake_engine}\n"
+            f"Voix : {cfg.tts.engine}\n\n"
+            "Lance [bold]venom-app[/] ou l'icône Venom. "
+            "« Hey Venom » ouvre la fenêtre, « au revoir » la referme, "
+            "« quitte Venom » arrête tout.",
+            border_style="green",
+        )
+    )
+    console.print("[dim]Diagnostic : `venom doctor` · test micro : `venom wake-test --mic`[/dim]")
+
+
+def setup_entry() -> None:
+    """Entrée `venom-setup` : lance uniquement l'assistant de configuration."""
+    app(["setup"])
+
+
+def app_entry() -> None:
+    """Entrée `venom` (utile pour les lanceurs packagés)."""
+    app()
 
 
 @app.command()

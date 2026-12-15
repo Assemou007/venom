@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Configurer Venom
+Comment=Régler le modèle, la voix et le mot de réveil de Venom
+Exec=venom-setup
+Icon=venom
+Terminal=true
+Categories=Utility;
+StartupNotify=false
+StartupWMClass=venom-setup

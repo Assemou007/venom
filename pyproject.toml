@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "venom-assistant"
-version = "0.1.0"
+version = "0.2.0"
 description = "Venom — assistant personnel vocal et texte, local-first et open source."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -36,11 +36,15 @@ voice = [
 ]
 wake = ["vosk>=0.3.45", "numpy>=1.26"]
 wake-oww = ["openwakeword>=0.6"]
+desktop = ["PySide6-Essentials>=6.8", "keyring>=25"]
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
+packaging = ["pyinstaller>=6.10"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 venom = "venom.cli:app"
+venom-app = "venom.desktop.app:main"
+venom-setup = "venom.cli:setup_entry"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/venom"]

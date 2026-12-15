@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -74,6 +75,8 @@ class PiperTTS:
             else voice_paths(cfg.voice)[0]
         )
         self.binary = self._find_binary()
+        self._voice = None
+        self._voice_error: Exception | None = None
 
     @staticmethod
     def _find_binary() -> str | None:
@@ -94,6 +97,59 @@ class PiperTTS:
             raise TTSError(f"Téléchargement de la voix impossible : {exc}") from exc
         self.model_path = voice_paths(self.cfg.voice)[0]
 
+    def _load_voice(self):
+        """Charge Piper en Python (recommandé) avec repli sur le binaire."""
+        if self._voice is not None:
+            return self._voice
+        if self._voice_error is not None:
+            return None
+        try:
+            from piper_tts import PiperVoice
+        except ImportError:
+            self._voice_error = ImportError("piper_tts absent")
+            return None
+        self.ensure_model()
+        try:
+            self._voice = PiperVoice.load(self.model_path)
+        except Exception as exc:  # noqa: BLE001 - repli binaire
+            self._voice_error = exc
+            return None
+        return self._voice
+
+    def _synthesize_python(self, text: str, output: Path) -> bool:
+        voice = self._load_voice()
+        if voice is None:
+            return False
+        from piper_tts import SynthesisConfig
+
+        syn_config = SynthesisConfig(
+            length_scale=self.cfg.length_scale if self.cfg.length_scale != 1.0 else None,
+            sentence_silence=0.06,
+        )
+        with wave.open(str(output), "wb") as wav_file:
+            voice.synthesize_wav(text, wav_file, syn_config=syn_config)
+        return output.is_file() and output.stat().st_size > 44
+
+    def _synthesize_binary(self, text: str, output: Path) -> None:
+        if not self.binary:
+            raise TTSError(
+                "Piper n'est pas installé. Lance `uv sync --extra voice` "
+                "puis `venom voice-setup`."
+            )
+        command = [self.binary, "-m", str(self.model_path), "-f", str(output)]
+        if self.cfg.length_scale != 1.0:
+            command.extend(["--length-scale", str(self.cfg.length_scale)])
+        proc = subprocess.run(
+            command,
+            input=text,
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        if proc.returncode != 0 or not output.is_file():
+            raise TTSError(f"Piper a échoué : {(proc.stderr or '').strip()[:500]}")
+
     def speak(
         self,
         text: str,
@@ -102,30 +158,14 @@ class PiperTTS:
         text = text.strip()
         if not text:
             return
-        if not self.binary:
-            raise TTSError(
-                "Piper n'est pas installé. Lance `uv sync --extra voice` "
-                "puis `venom voice-setup`."
-            )
         self.ensure_model()
         with tempfile.NamedTemporaryFile(
             suffix=".wav", dir=voices_dir(), delete=False
         ) as temporary:
             output = Path(temporary.name)
         try:
-            command = [self.binary, "-m", str(self.model_path), "-f", str(output)]
-            if self.cfg.length_scale != 1.0:
-                command.extend(["--length-scale", str(self.cfg.length_scale)])
-            proc = subprocess.run(
-                command,
-                input=text,
-                text=True,
-                capture_output=True,
-                timeout=120,
-                check=False,
-            )
-            if proc.returncode != 0 or not output.is_file():
-                raise TTSError(f"Piper a échoué : {(proc.stderr or '').strip()[:500]}")
+            if not self._synthesize_python(text, output):
+                self._synthesize_binary(text, output)
             if on_frame is None:
                 try:
                     play_wav(output)

@@ -8,13 +8,11 @@ from typing import Any
 
 import httpx
 
+from venom import secrets
 from venom.config import LLMConfig
 from venom.llm.base import LLMError, LLMResponse, Message, ToolCall
+from venom.llm.catalog import canonical_provider, preset_for
 
-PROVIDER_DEFAULTS = {
-    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-}
 LOCAL_PLACEHOLDERS = {
     "",
     "http://127.0.0.1:11434",
@@ -37,23 +35,36 @@ def _arguments(raw: Any) -> dict[str, Any]:
 class OpenAICompatLLM:
     def __init__(self, cfg: LLMConfig) -> None:
         self.cfg = cfg
+        self.provider = canonical_provider(cfg.provider)
         self.base_url = cfg.base_url.rstrip("/")
         self.api_key_env = cfg.api_key_env
+        self.requires_key = True
 
-        defaults = PROVIDER_DEFAULTS.get(cfg.provider)
-        if defaults:
-            default_url, default_key_env = defaults
-            if cfg.base_url in LOCAL_PLACEHOLDERS:
-                self.base_url = default_url
-            if cfg.api_key_env == "VENOM_LLM_API_KEY":
-                self.api_key_env = default_key_env
+        preset = preset_for(self.provider)
+        if preset:
+            if not self.base_url or (
+                self.base_url in LOCAL_PLACEHOLDERS and preset.base_url
+            ):
+                self.base_url = preset.base_url
+            if cfg.api_key_env == "VENOM_LLM_API_KEY" and preset.api_key_env:
+                self.api_key_env = preset.api_key_env
+            self.requires_key = preset.requires_key
+        if not self.base_url:
+            raise LLMError(
+                "URL du fournisseur LLM manquante. Renseigne `llm.base_url` "
+                "ou lance `venom setup`."
+            )
 
     def _api_key(self) -> str:
-        key = os.environ.get(self.api_key_env, "").strip()
+        key = os.environ.get(self.api_key_env, "").strip() if self.api_key_env else ""
         if not key:
+            key = secrets.get_api_key(self.provider) or ""
+        if not key and self.requires_key:
+            hint = f"`{self.api_key_env}`" if self.api_key_env else "la clé API"
             raise LLMError(
-                f"Clé API manquante : exporte `{self.api_key_env}` "
-                "ou renseigne `llm.api_key_env` dans la configuration."
+                f"Clé API manquante : renseigne {hint} dans le trousseau "
+                "système (via `venom setup`) ou exporte-la dans "
+                "l'environnement."
             )
         return key
 
@@ -97,10 +108,10 @@ class OpenAICompatLLM:
         if tools:
             payload["tools"] = tools
 
-        headers = {
-            "Authorization": f"Bearer {self._api_key()}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Content-Type": "application/json"}
+        api_key = self._api_key()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         try:
             response = httpx.post(
                 f"{self.base_url}/chat/completions",
@@ -117,7 +128,8 @@ class OpenAICompatLLM:
 
         if response.status_code == 401:
             raise LLMError(
-                f"Clé API refusée (401). Vérifie `{self.api_key_env}`."
+                "Clé API refusée (401). Vérifie la clé dans les réglages "
+                "ou relance `venom setup`."
             )
         if response.status_code == 429:
             raise LLMError(

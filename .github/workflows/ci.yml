@@ -12,6 +12,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
-      - run: uv sync --extra dev
+      - run: uv sync --extra dev --extra desktop
       - run: uv run ruff check .
       - run: uv run pytest
+        env:
+          QT_QPA_PLATFORM: offscreen

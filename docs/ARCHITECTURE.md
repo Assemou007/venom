@@ -5,7 +5,7 @@
 Venom est un pipeline synchrone, volontairement simple à lire :
 
 ```
-CLI / Web / Voix
+Desktop Qt / CLI / Web optionnel
       │
       ▼
    Agent.run()  ──> LLM.chat() ──> outil ? ──> ToolRegistry.execute()
@@ -23,15 +23,18 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 
 | Module | Rôle |
 |---|---|
-| `config.py` | Dataclasses, YAML, `.env`, chemins XDG |
-| `llm/` | Interface `LLM`, Ollama, API OpenAI-compatible |
+| `config.py` | Dataclasses, YAML, `.env`, chemins XDG, sauvegarde atomique |
+| `llm/` | Interface `LLM`, Ollama, API OpenAI-compatible, presets et catalogue |
+| `secrets.py` | Clés API dans le trousseau système (`keyring`) |
+| `autostart.py` | Entrée XDG d'ouverture de session |
 | `agent/` | Prompt stable, contexte du tour et boucle d'outils |
 | `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
-| `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, mesures audio |
-| `events.py` | Bus thread-safe : états et niveaux audio vers le HUD |
-| `server/` | FastAPI, `/api/chat`, WebSocket `/api/events`, HUD canvas |
-| `cli.py` | Commandes Typer/Rich |
+| `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, intentions, mesures audio |
+| `desktop/` | Application Qt : fenêtre, HUD QPainter, chat, réglages, worker vocal, tray |
+| `events.py` | Bus thread-safe : états et niveaux audio vers le HUD web optionnel |
+| `server/` | FastAPI optionnel, `/api/chat`, WebSocket `/api/events`, HUD canvas |
+| `cli.py` | Commandes Typer/Rich, dont `venom setup` |
 
 ## Cycle d'un tour vocal
 
@@ -43,15 +46,38 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 3. `WhisperSTT.transcribe()` transcrit en français (modèle local).
 4. `Agent.run()` ajoute le message utilisateur à la mémoire (préfixé par la
    date, l'heure et les souvenirs), puis boucle LLM/outils.
-5. La réponse est stockée, affichée, puis synthétisée par Piper et jouée.
+5. La réponse est stockée, affichée, puis synthétisée par Piper (en Python)
+   et jouée.
+6. Les phrases de session complètes (« au revoir », « quitte Venom ») sont
+   interceptées avant l'agent par `voice/intents.py` et émettent une action
+   vers la fenêtre.
 
 Le premier chargement de Whisper et du LLM est lent (téléchargement/chargement
 en RAM) ; `llm.keep_alive` garde ensuite le modèle chaud.
 
-## Événements et HUD
+## Application desktop
 
-La boucle vocale et le serveur web tournent dans le même processus mais sur des
-threads différents. `EventBus` sert de frontière :
+Le chemin par défaut est `venom-app` (Qt/PySide6) :
+
+- `VoiceWorker` (QThread) exécute `VoiceLoop` et convertit ses événements en
+  signaux Qt (`state_changed`, `audio_frame`, `transcript_ready`,
+  `answer_ready`, `action_requested`, `confirm_requested`).
+- `HudWidget.paintEvent()` redessine le cercle à partir de l'état, du niveau
+  et de la tonalité lissés ; aucun WebSocket n'est nécessaire.
+- `ChatService` et `LockedAgent` partagent le même agent et la même mémoire
+  que la voix, avec un verrou pour éviter deux générations simultanées.
+- `ConfirmationBroker` bloque le thread appelant et affiche une boîte modale
+  dans le thread graphique pour les outils destructifs.
+- `VoiceLoop` accepte un `confirm_callback`, un `action_callback`, le mode
+  non-terminal et un `session` commun (`desktop`) pour le chat et la voix.
+- L'instance unique passe par `QLocalServer` : relancer `venom-app` réaffiche
+  la fenêtre existante.
+
+## Événements et HUD web optionnel
+
+Le serveur web reste un mode secondaire de développement. La boucle vocale et
+le serveur tournent dans le même processus mais sur des threads différents.
+`EventBus` sert de frontière :
 
 ```
 voice/loop.py ──state()/audio()──> EventBus ──call_soon_threadsafe──> WebSocket
@@ -71,7 +97,8 @@ voice/loop.py ──state()/audio()──> EventBus ──call_soon_threadsafe�
 
 Le serveur ne fait que diffuser : `venom serve` affiche le HUD sans micro,
 `venom hud` ajoute la boucle vocale. Un client peut se reconnecter ; l'état
-courant lui est envoyé à l'ouverture du WebSocket.
+courant lui est envoyé à l'ouverture du WebSocket. L'application desktop
+n'utilise pas ce chemin : elle consomme directement les signaux Qt.
 
 ## Cache de prompt
 

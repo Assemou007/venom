@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#0b2634"/>
+      <stop offset="70%" stop-color="#050b12"/>
+      <stop offset="100%" stop-color="#03060a"/>
+    </radialGradient>
+    <radialGradient id="core" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#f2ffff"/>
+      <stop offset="45%" stop-color="#38d6ff"/>
+      <stop offset="100%" stop-color="#12708f"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="122" fill="url(#bg)"/>
+  <circle cx="128" cy="128" r="112" fill="none" stroke="#38d6ff" stroke-opacity="0.85" stroke-width="3"/>
+  <circle cx="128" cy="128" r="96" fill="none" stroke="#38d6ff" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 7"/>
+  <circle cx="128" cy="128" r="74" fill="none" stroke="#38d6ff" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M70 92 A78 78 0 0 1 142 52" fill="none" stroke="#54e7ff" stroke-width="4" stroke-linecap="round"/>
+  <path d="M185 170 A78 78 0 0 1 160 187" fill="none" stroke="#54e7ff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="128" cy="128" r="34" fill="url(#core)"/>
+  <circle cx="128" cy="128" r="42" fill="none" stroke="#38d6ff" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M111 112 L128 146 L145 112" fill="none" stroke="#031218" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="#38d6ff" stroke-opacity="0.7" stroke-width="2">
+    <path d="M128 12 V22"/>
+    <path d="M128 234 V244"/>
+    <path d="M12 128 H22"/>
+    <path d="M234 128 H244"/>
+  </g>
+</svg>

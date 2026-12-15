@@ -4,9 +4,10 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 
 ## Commandes
 
-- Setup complet : `uv sync --extra dev --extra voice --extra wake --extra server`
+- Setup complet : `uv sync --extra dev --extra desktop --extra voice --extra wake --extra server --extra packaging`
 - Lint : `uv run ruff check .`
 - Tests : `uv run pytest` — un seul : `uv run pytest tests/test_agent.py::test_agent_without_tool`
+- Application desktop : `uv run venom-app` (voix) ou `venom-app --no-voice` — configuration : `uv run venom setup` — paquet : `./packaging/build_deb.sh`
 - Config initiale : `uv run venom init` — diagnostic : `uv run venom doctor`
 - Préchauffer le LLM et le cache : `uv run venom warmup`
 - Chat : `uv run venom chat` — réponse unique : `uv run venom ask "..."` (refuse les confirmations) — voix : `uv run venom voice` — HUD + voix : `uv run venom hud`
@@ -24,6 +25,10 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 - Mot de réveil : Vosk par défaut, modèle dans `~/.local/share/venom/models/vosk-model-small-fr-0.22` (hors dépôt). La grammaire fermée est indispensable : sans elle « Hey Venom » devient « avenant ». Ne pas la remplacer par une reconnaissance libre.
 - Un seul processus peut tenir le micro : ne pas lancer `venom voice` et `venom hud` ensemble.
 - `llm.think: false` est volontaire : le raisonnement interne ralentit fortement le CPU.
+- Interface desktop : Qt/PySide6 (`src/venom/desktop/`), HUD dessiné en `QPainter`. Ne pas introduire de QtWebEngine. La boucle vocale tourne dans un `QThread` ; le HUD ne reçoit que des signaux Qt.
+- Cycle vocal : « au revoir » masque la fenêtre et reste en veille ; « quitte Venom » arrête l'app. Les intentions de session sont strictes (`voice/intents.py`).
+- Clés API : trousseau système via `keyring`, jamais dans le YAML ; repli par variable d'environnement.
+- Tests Qt/voix : `QT_QPA_PLATFORM=offscreen` et `pytest.importorskip` si l'extra manque.
 - Config : `$VENOM_CONFIG` > `./config.yaml` > `~/.config/venom/config.yaml`. `config.yaml`, `.env`, `*.db`, `dist/`, `voices/`, `*.wav` ne sont pas versionnés.
 - Tests rapides, sans Ollama/micro/réseau/Whisper : utiliser des faux LLM/outils (`tests/test_agent.py`) et `tmp_path` pour la mémoire, jamais la DB réelle.
 - La CI n'installe que `--extra dev` : un test qui importe FastAPI, faster-whisper, Piper ou numpy doit ajouter l'extra à la CI ou sortir de la suite par défaut (`pytest.importorskip`).
@@ -32,7 +37,7 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 
 ## Architecture
 
-- Entrées : `src/venom/cli.py` (Typer), `src/venom/server/app.py` (FastAPI), `src/venom/voice/loop.py` (voix).
+- Entrées : `src/venom/desktop/app.py` (Qt), `src/venom/cli.py` (Typer), `src/venom/server/app.py` (FastAPI optionnel), `src/venom/voice/loop.py` (voix).
 - `runtime.py` assemble `MemoryStore` + LLM + `ToolRegistry` + `Agent` ; tous les canaux passent par le même agent.
 - `events.py` : `EventBus` thread-safe ; la boucle vocale publie états et mesures audio, le serveur les diffuse sur `/api/events` (WebSocket). Ne jamais toucher au HUD depuis un thread : passer par `call_soon_threadsafe`.
 - `server/static/` : HUD canvas (`hud.js`, `hud.css`) + panneau de conversation. États : `idle`, `wake`, `listening`, `transcribing`, `thinking`, `speaking`, `error`.
@@ -52,5 +57,5 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 
 ## Périmètre
 
-- Fait : chat texte, voix avec mot de réveil Vosk ou push-to-talk, HUD circulaire réactif, web local, outils système/fichiers/mémoire/web/Home Assistant, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture.
+- Fait : application desktop Qt (tray, autostart, réglages, setup), chat texte, voix avec mot de réveil Vosk ou push-to-talk, HUD circulaire réactif natif et web optionnel, outils système/fichiers/mémoire/web/Home Assistant, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, paquet `.deb`.
 - Pas encore : streaming/barge-in, pièces jointes e-mail, CalDAV en écriture. Voir la roadmap du README.

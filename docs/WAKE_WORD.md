@@ -8,10 +8,13 @@ Venom écoute en continu un mot de réveil **local**, sans cloud : dis
 ## Installation
 
 ```bash
-# Dépendances voix + mot de réveil + interface web
-uv sync --extra voice --extra wake --extra server
+# Avec le paquet .deb : tout est déjà embarqué
+venom setup
 
-# Télécharge le modèle Vosk français dans ~/.local/share/venom/models/
+# Depuis les sources : voix + mot de réveil + application desktop
+uv sync --extra desktop --extra voice --extra wake
+
+# Ou séparément : télécharge le modèle Vosk français
 uv run venom wake-setup
 
 # Vérifie que tout est prêt
@@ -29,16 +32,29 @@ Il n'est pas versionné dans le dépôt.
 ## Utilisation
 
 ```bash
-# Boucle vocale dans le terminal
+# Application desktop : fenêtre Qt + écoute en continu
+uv run venom-app
+
+# Boucle vocale dans le terminal, sans fenêtre
 uv run venom voice
 
-# HUD circulaire dans le navigateur + écoute dans le même processus
+# HUD circulaire web historique (optionnel)
 uv run venom hud
 ```
 
-Au démarrage, Venom attend « Hey Venom ». Il joue un petit carillon, passe en
-écoute, transcrit, réfléchit, puis parle. Le HUD affiche l'état et réagit au
-niveau et à la tonalité de la voix.
+Au démarrage, Venom attend « Hey Venom », joue un petit carillon, ouvre la
+fenêtre, passe en écoute, transcrit, réfléchit, puis parle. Le HUD natif ou web
+affiche l'état et réagit au niveau et à la tonalité de la voix.
+
+Phrases de session :
+
+- « au revoir », « bonne nuit », « tu peux partir » : Venom répond, masque la
+  fenêtre et reste en veille, prêt pour le prochain « Hey Venom » ;
+- « quitte Venom », « arrête-toi », « ferme Venom » : Venom répond puis arrête
+  complètement l'application et libère le micro.
+
+Le bouton **Parler** de la fenêtre (ou le menu du tray) déclenche une écoute
+immédiate sans mot de réveil.
 
 Pour tester sans parler devant le micro :
 
@@ -69,7 +85,7 @@ voice:
 - `wakeword_model` : chemin vers un modèle Vosk alternatif (par exemple le
   modèle français complet, plus lourd et plus précis).
 - `wake_engine: off` : désactive le réveil et repasse en push-to-talk
-  (appuie sur Entrée dans le terminal).
+  (bouton **Parler** dans la fenêtre, ou Entrée dans le terminal).
 
 ## Comment ça marche
 
@@ -97,8 +113,9 @@ Compte environ 0,5 à 1 seconde entre la fin de « Hey Venom » et le carillon.
   « Venom ». Retire `"venom"` de `wakeword_phrases` pour exiger « Hey Venom ».
 - **Pas de barge-in** : Venom n'écoute pas pendant qu'il parle. Il faut
   attendre la fin de sa réponse avant de le réveiller à nouveau.
-- **Un seul processus audio** : ne lance pas `venom voice` et `venom hud` en
-  même temps sur le même micro.
+- **Un seul processus audio** : ne lance pas `venom-app`, `venom voice` et
+  `venom hud` en même temps sur le même micro. L'instance unique de
+  l'application desktop réaffiche la fenêtre existante si tu la relances.
 - **Modèle** : le petit modèle français privilégie la vitesse. Le modèle
   complet (`vosk-model-fr-0.22`, plus gros) peut être configuré via
   `wakeword_model` si tu as la RAM.
@@ -133,4 +150,5 @@ nécessaire pour le mode Vosk.
 | Rien ne se passe au micro | `venom wake-test --mic`, puis vérifie `arecord -l` et le volume d'entrée. |
 | Beaucoup de faux positifs | Monte `wakeword_min_confidence`, retire `"venom"` des phrases. |
 | « Hey Venom » n'est pas reconnu | Baisse la confiance à 0,5, parle un peu plus lentement, teste avec `wake-test --file`. |
-| Le HUD reste muet | Lance `venom hud`, pas seulement `venom serve` : le serveur seul ne démarre pas la boucle vocale. |
+| Le HUD web reste muet | Lance `venom hud`, pas seulement `venom serve` : le serveur seul ne démarre pas la boucle vocale. Pour l'app normale, lance `venom-app`. |
+| « Au revoir » quitte complètement | Vérifie que tu n'as pas dit une phrase de la liste « quitte Venom » ; « au revoir » seul masque la fenêtre et garde Venom en veille. |

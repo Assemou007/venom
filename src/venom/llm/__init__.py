@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from venom.config import LLMConfig
 from venom.llm.base import LLM, LLMError, LLMResponse, Message, ToolCall
+from venom.llm.catalog import canonical_provider
 from venom.llm.ollama import OllamaLLM
 from venom.llm.openai_compat import OpenAICompatLLM
 
@@ -18,12 +19,12 @@ __all__ = [
 
 
 def build_llm(cfg: LLMConfig) -> LLM:
-    provider = cfg.provider.lower().strip()
+    provider = canonical_provider(cfg.provider)
     if provider == "ollama":
         return OllamaLLM(cfg)
-    if provider in {"openai", "openai-compatible", "groq", "openrouter"}:
+    if provider in {"openai", "custom", "groq", "openrouter"}:
         return OpenAICompatLLM(cfg)
     raise LLMError(
         f"Fournisseur LLM inconnu : `{cfg.provider}`. "
-        "Utilise `ollama` ou `openai`."
+        "Utilise `ollama`, `openrouter`, `groq`, `openai` ou `custom`."
     )

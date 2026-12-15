@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Venom
+GenericName=Assistant personnel
+Comment=Assistant personnel vocal local-first
+Exec=venom-app
+Icon=venom
+Terminal=false
+StartupNotify=false
+StartupWMClass=venom
+Categories=Utility;
+Keywords=assistant;voice;jarvis;vocal;ia;
