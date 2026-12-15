@@ -34,7 +34,8 @@ voice = [
   "faster-whisper>=1.0",
   "piper-tts>=1.2",
 ]
-wake = ["openwakeword>=0.6"]
+wake = ["vosk>=0.3.45", "numpy>=1.26"]
+wake-oww = ["openwakeword>=0.6"]
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 

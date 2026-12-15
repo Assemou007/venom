@@ -28,6 +28,11 @@ ne protège pas.
   sont résolus avant vérification.
 - **Réseau** : `fetch_url` refuse les adresses privées, loopback et link-local,
   et revalide chaque redirection.
+- **Micro** : le mot de réveil Vosk, Whisper et Piper tournent localement ;
+  aucun audio n'est envoyé au réseau. Le HUD ne reçoit que l'état, le niveau et
+  la tonalité, jamais l'audio brut. Le mot de réveil écoute en continu tant que
+  `venom voice`/`venom hud` tourne : coupe le processus pour ne plus être
+  écouté.
 
 ## Bonnes pratiques
 
@@ -39,9 +44,9 @@ ne protège pas.
    garde-les dans l'environnement ou `.env`.
 5. Ne mets jamais de mots de passe, tokens ou données bancaires dans la
    conversation ou la mémoire.
-6. L'interface web n'a pas d'authentification : garde `server.host` sur
-   `127.0.0.1` et n'expose pas le port. Elle peut lire les e-mails et l'agenda
-   via l'agent.
+6. L'interface web et le HUD n'ont pas d'authentification : garde
+   `server.host` sur `127.0.0.1` et n'expose pas le port. Ils peuvent lire les
+   e-mails et l'agenda via l'agent.
 7. Vérifie `venom doctor` après un changement de configuration.
 
 ## Signaler

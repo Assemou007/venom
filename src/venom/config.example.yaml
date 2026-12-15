@@ -38,8 +38,11 @@ voice:
   silence_ms: 900
   max_record_s: 20
   start_timeout_s: 8
-  wakeword_model: ""    # chemin vers un modèle openWakeWord .onnx
-  wakeword_threshold: 0.5
+  wake_engine: vosk      # vosk | openwakeword | off
+  wakeword_model: ""     # vide = modèle Vosk auto ; sinon .onnx openWakeWord
+  wakeword_phrases: ["hey venom", "venom"]
+  wakeword_threshold: 0.5        # openWakeWord uniquement
+  wakeword_min_confidence: 0.6   # Vosk
 
 memory:
   path: ~/.local/share/venom/venom.db

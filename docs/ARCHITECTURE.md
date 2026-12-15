@@ -28,21 +28,50 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 | `agent/` | Prompt stable, contexte du tour et boucle d'outils |
 | `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
-| `voice/` | Micro, VAD simple, Whisper, Piper, wake word |
-| `server/` | FastAPI, endpoint `/api/chat`, page statique |
+| `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, mesures audio |
+| `events.py` | Bus thread-safe : états et niveaux audio vers le HUD |
+| `server/` | FastAPI, `/api/chat`, WebSocket `/api/events`, HUD canvas |
 | `cli.py` | Commandes Typer/Rich |
 
 ## Cycle d'un tour vocal
 
-1. `record_until_silence()` calibre le bruit ambiant (~0,4 s), attend la parole,
+1. `VoskWakeWord.wait()` écoute en continu des blocs de 30 ms et reconnaît
+   « Hey Venom » dans une grammaire fermée (ou `record_until_silence()` en
+   push-to-talk). Un carillon confirme le réveil.
+2. `record_until_silence()` calibre le bruit ambiant (~0,4 s), attend la parole,
    puis coupe après `voice.silence_ms` de silence.
-2. `WhisperSTT.transcribe()` transcrit en français (modèle local).
-3. `Agent.run()` ajoute le message utilisateur à la mémoire (préfixé par la
+3. `WhisperSTT.transcribe()` transcrit en français (modèle local).
+4. `Agent.run()` ajoute le message utilisateur à la mémoire (préfixé par la
    date, l'heure et les souvenirs), puis boucle LLM/outils.
-4. La réponse est stockée, affichée, puis synthétisée par Piper et jouée.
+5. La réponse est stockée, affichée, puis synthétisée par Piper et jouée.
 
 Le premier chargement de Whisper et du LLM est lent (téléchargement/chargement
 en RAM) ; `llm.keep_alive` garde ensuite le modèle chaud.
+
+## Événements et HUD
+
+La boucle vocale et le serveur web tournent dans le même processus mais sur des
+threads différents. `EventBus` sert de frontière :
+
+```
+voice/loop.py ──state()/audio()──> EventBus ──call_soon_threadsafe──> WebSocket
+                                                                       │
+                                                              /api/events
+                                                                       ▼
+                                                              HUD canvas
+```
+
+- **État** : `idle`, `wake`, `listening`, `transcribing`, `thinking`,
+  `speaking`, `error`, avec un libellé pour le HUD.
+- **Audio** : `level` (RMS normalisé) et `tone` (centroïde spectral 90–4000 Hz),
+  calculés dans `voice/features.py` et publiés au plus toutes les 66 ms.
+- Pendant la synthèse, `PiperTTS.speak(on_frame=...)` joue le WAV dans un thread
+  et publie les niveaux au rythme de la lecture : le cercle suit les mots.
+- Le HUD ne reçoit que des nombres et du texte, jamais l'audio brut.
+
+Le serveur ne fait que diffuser : `venom serve` affiche le HUD sans micro,
+`venom hud` ajoute la boucle vocale. Un client peut se reconnecter ; l'état
+courant lui est envoyé à l'ouverture du WebSocket.
 
 ## Cache de prompt
 
@@ -129,7 +158,8 @@ Cibles sur un CPU 4 cœurs / 7 Go :
 
 | Étape | Ordre de grandeur |
 |---|---|
-| Wake word / VAD | < 100 ms |
+| Mot de réveil Vosk (fin d'énoncé + silence) | 0,5–1 s |
+| VAD / découpe de phrase | < 100 ms |
 | Whisper `base` int8, phrase de 4 s | 1–2 s |
 | LLM 2B Q4, réponse courte, cache chaud | 2–5 s |
 | LLM 2B Q4, premier tour à froid | 60–90 s |

@@ -6,12 +6,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 
 from venom.config import TTSConfig, data_dir
-from venom.voice.audio import play_wav
+from venom.voice.audio import play_wav, read_wav
 
 VOICE_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium"
 SUPPORTED_VOICES = {"fr_FR-siwis-medium"}
@@ -91,7 +94,11 @@ class PiperTTS:
             raise TTSError(f"Téléchargement de la voix impossible : {exc}") from exc
         self.model_path = voice_paths(self.cfg.voice)[0]
 
-    def speak(self, text: str) -> None:
+    def speak(
+        self,
+        text: str,
+        on_frame: Callable[[float, float], None] | None = None,
+    ) -> None:
         text = text.strip()
         if not text:
             return
@@ -119,12 +126,50 @@ class PiperTTS:
             )
             if proc.returncode != 0 or not output.is_file():
                 raise TTSError(f"Piper a échoué : {(proc.stderr or '').strip()[:500]}")
-            try:
-                play_wav(output)
-            except Exception as exc:
-                raise TTSError(f"Lecture audio impossible : {exc}") from exc
+            if on_frame is None:
+                try:
+                    play_wav(output)
+                except Exception as exc:
+                    raise TTSError(f"Lecture audio impossible : {exc}") from exc
+            else:
+                self._speak_animated(output, on_frame)
         finally:
             output.unlink(missing_ok=True)
+
+    @staticmethod
+    def _speak_animated(
+        path: Path,
+        on_frame: Callable[[float, float], None],
+    ) -> None:
+        """Joue le WAV et publie ses niveaux au rythme de la lecture."""
+        from venom.voice.features import audio_features
+
+        errors: list[Exception] = []
+
+        def play() -> None:
+            try:
+                play_wav(path)
+            except Exception as exc:  # noqa: BLE001 - renvoyé après la lecture
+                errors.append(exc)
+
+        thread = threading.Thread(target=play, daemon=True)
+        thread.start()
+        try:
+            sample_rate, data = read_wav(path)
+            frame_size = max(1, int(sample_rate * 0.05))
+            deadline = time.monotonic()
+            for start in range(0, len(data), frame_size):
+                level, tone = audio_features(data[start : start + frame_size], sample_rate)
+                on_frame(level, tone)
+                deadline += frame_size / sample_rate
+                delay = deadline - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+            on_frame(0.0, 0.0)
+        finally:
+            thread.join(timeout=5)
+        if errors:
+            raise TTSError(f"Lecture audio impossible : {errors[0]}") from errors[0]
 
 
 def build_tts(cfg: TTSConfig) -> PiperTTS | None:

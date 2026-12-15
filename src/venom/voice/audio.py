@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 import wave
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 try:
@@ -142,16 +144,24 @@ def _rms(frame: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(frame))))
 
 
-def record_until_silence(cfg: VoiceConfig) -> np.ndarray:
+def record_until_silence(
+    cfg: VoiceConfig,
+    on_frame: Callable[[float, float], None] | None = None,
+) -> np.ndarray:
     """Écoute jusqu'à détecter une phrase, puis s'arrête après un silence."""
     _require_numpy()
+    from venom.voice.features import audio_features
+
     block_s = cfg.block_ms / 1000
     stream = MicStream(cfg.sample_rate, cfg.block_ms)
     frames: list[np.ndarray] = []
     try:
         calibration: list[np.ndarray] = []
         for _ in range(max(1, int(0.4 / block_s))):
-            calibration.append(stream.read())
+            frame = stream.read()
+            calibration.append(frame)
+            if on_frame:
+                on_frame(*audio_features(frame, cfg.sample_rate))
         ambient = float(np.median([_rms(frame) for frame in calibration]))
         threshold = max(0.008, ambient * 2.5)
         pre = deque(calibration, maxlen=max(1, int(0.3 / block_s)))
@@ -163,6 +173,8 @@ def record_until_silence(cfg: VoiceConfig) -> np.ndarray:
             frame = stream.read()
             elapsed += block_s
             level = _rms(frame)
+            if on_frame:
+                on_frame(*audio_features(frame, cfg.sample_rate))
             if not started:
                 pre.append(frame)
                 if level > threshold:
@@ -232,6 +244,32 @@ def play_wav(path: str | Path) -> None:
         sd.wait()
         return
     raise AudioError("Aucun lecteur audio disponible (aplay, ffplay ou sounddevice).")
+
+
+def play_chime(sample_rate: int = 16000) -> None:
+    """Petit carillon d'activation, façon interface de science-fiction."""
+    _require_numpy()
+    duration = 0.5
+    t = np.arange(int(sample_rate * duration), dtype=np.float32) / sample_rate
+    envelope = np.exp(-4.0 * t / duration) * np.minimum(1.0, t / 0.012)
+    signal = (
+        0.18 * np.sin(2 * np.pi * 740 * t)
+        + 0.10 * np.sin(2 * np.pi * 1108 * t)
+        + 0.05 * np.sin(2 * np.pi * 1480 * t)
+    ) * envelope
+    pcm = (np.clip(signal, -1.0, 1.0) * 32767).astype("<i2")
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temporary:
+        path = Path(temporary.name)
+    try:
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(sample_rate)
+            wav.writeframes(pcm.tobytes())
+        play_wav(path)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def record_seconds(seconds: float, sample_rate: int = 16000) -> np.ndarray:

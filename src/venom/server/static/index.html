@@ -3,166 +3,91 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Venom</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b0d12;
-      --panel: #141821;
-      --border: #232a38;
-      --text: #e8ecf4;
-      --muted: #8b95a8;
-      --accent: #c084fc;
-      --accent-2: #22d3ee;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      background: radial-gradient(1200px 600px at 50% -10%, #1b1030 0%, var(--bg) 55%);
-      color: var(--text);
-      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-      display: flex;
-      justify-content: center;
-    }
-    .shell {
-      width: min(860px, 100%);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding: 24px 18px 18px;
-    }
-    header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-    .logo {
-      width: 42px; height: 42px; border-radius: 12px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      display: grid; place-items: center;
-      color: #08090c; font-weight: 900; font-size: 20px;
-      box-shadow: 0 0 28px #c084fc55;
-    }
-    h1 { font-size: 20px; margin: 0; letter-spacing: .4px; }
-    .sub { color: var(--muted); font-size: 13px; }
-    #chat {
-      flex: 1;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      padding: 8px 4px 20px;
-    }
-    .msg { max-width: 85%; padding: 11px 14px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .user { align-self: flex-end; background: #1d2433; border: 1px solid var(--border); border-bottom-right-radius: 4px; }
-    .bot { align-self: flex-start; background: #1a1226; border: 1px solid #35234d; border-bottom-left-radius: 4px; }
-    .bot strong { color: var(--accent); }
-    .typing { color: var(--muted); font-style: italic; }
-    form {
-      display: flex; gap: 10px; align-items: flex-end;
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 16px; padding: 10px;
-    }
-    textarea {
-      flex: 1; resize: none; border: 0; outline: none;
-      background: transparent; color: var(--text);
-      font: inherit; max-height: 160px; padding: 6px;
-    }
-    button {
-      border: 0; border-radius: 11px; padding: 10px 16px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      color: #08090c; font-weight: 800; cursor: pointer;
-    }
-    button:disabled { opacity: .45; cursor: wait; }
-    .hint { color: var(--muted); font-size: 12px; margin-top: 10px; text-align: center; }
-    code { color: var(--accent-2); }
-  </style>
+  <title>Venom — Interface</title>
+  <link rel="stylesheet" href="/static/hud.css">
 </head>
-<body>
-  <div class="shell">
-    <header>
-      <div class="logo">V</div>
-      <div>
-        <h1>VENOM</h1>
-        <div class="sub">assistant local · <span id="model">…</span></div>
+<body data-mode="idle">
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">V</div>
+        <div class="brand-text">
+          <strong>VENOM</strong>
+          <span>ASSISTANT LOCAL // 01</span>
+        </div>
+      </div>
+
+      <div class="status" id="status">
+        <span class="status-dot"></span>
+        <span id="statusText">EN VEILLE</span>
+      </div>
+
+      <div class="actions">
+        <button class="ghost icon" id="fullscreen" title="Plein écran" aria-label="Plein écran">⛶</button>
+        <button class="ghost" id="chatToggle" aria-controls="panel" aria-expanded="true">CONVERSATION</button>
       </div>
     </header>
 
-    <div id="chat">
-      <div class="msg bot"><strong>Venom</strong><br>Je suis là. Demande-moi quelque chose.</div>
-    </div>
+    <main class="stage" id="stage">
+      <canvas id="orb" aria-hidden="true"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
 
-    <form id="form">
-      <textarea id="input" rows="1" placeholder="Écris à Venom…" autofocus></textarea>
-      <button id="send" type="submit">Envoyer</button>
-    </form>
-    <div class="hint">Interface locale. Les actions destructives sont refusées ici : utilise le terminal.</div>
+      <div class="readout" aria-live="polite">
+        <div class="eyebrow">VENOM // CORE</div>
+        <div class="state" id="stateLabel">EN VEILLE</div>
+        <div class="detail" id="stateDetail">Dis « Hey Venom »</div>
+      </div>
+
+      <div class="metrics" aria-hidden="true">
+        <div class="metric">
+          <span id="signalLabel">MIC</span><b id="micState">SILENCE</b>
+          <i class="bar"><em id="micBar"></em></i>
+        </div>
+        <div class="metric">
+          <span>ÉNERGIE</span><b id="energy">00</b>
+          <i class="bar"><em id="energyBar"></em></i>
+        </div>
+        <div class="metric">
+          <span>MODE</span><b id="modeMetric">VEILLE</b>
+        </div>
+      </div>
+
+      <div class="corner tl" aria-hidden="true"></div>
+      <div class="corner tr" aria-hidden="true"></div>
+      <div class="corner bl" aria-hidden="true"></div>
+      <div class="corner br" aria-hidden="true"></div>
+    </main>
+
+    <aside class="panel" id="panel" aria-label="Conversation">
+      <div class="panel-head">
+        <div>
+          <span>JOURNAL</span>
+          <strong>CONVERSATION</strong>
+        </div>
+        <button class="ghost tiny" id="clearChat" title="Effacer l'affichage">EFFACER</button>
+      </div>
+
+      <div class="chat" id="chat" aria-live="polite">
+        <div class="msg bot">
+          <span class="who">VENOM</span>
+          <p>Je suis là. Dis « Hey Venom » ou écris-moi.</p>
+        </div>
+      </div>
+
+      <form class="composer" id="form">
+        <textarea id="input" rows="1" placeholder="Écris à Venom…" autocomplete="off"></textarea>
+        <button id="send" type="submit" aria-label="Envoyer">↵</button>
+      </form>
+      <div class="panel-foot">Actions destructives refusées ici. Utilise le terminal.</div>
+    </aside>
+
+    <footer class="footer">
+      <span>MODÈLE <b id="model">…</b></span>
+      <span>RÉSEAU LOCAL <b>127.0.0.1</b></span>
+      <span>VENOM <b id="version">—</b></span>
+    </footer>
   </div>
 
-  <script>
-    const chat = document.getElementById('chat');
-    const form = document.getElementById('form');
-    const input = document.getElementById('input');
-    const send = document.getElementById('send');
-    const session = 'web-' + Math.random().toString(36).slice(2, 10);
-
-    fetch('/api/health')
-      .then(r => r.json())
-      .then(d => { document.getElementById('model').textContent = d.model; })
-      .catch(() => {});
-
-    function add(role, text) {
-      const div = document.createElement('div');
-      div.className = 'msg ' + role;
-      if (role === 'bot') {
-        const strong = document.createElement('strong');
-        strong.textContent = 'Venom';
-        div.appendChild(strong);
-        div.appendChild(document.createElement('br'));
-      }
-      div.appendChild(document.createTextNode(text));
-      chat.appendChild(div);
-      chat.scrollTop = chat.scrollHeight;
-      return div;
-    }
-
-    input.addEventListener('input', () => {
-      input.style.height = 'auto';
-      input.style.height = Math.min(input.scrollHeight, 160) + 'px';
-    });
-
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        form.requestSubmit();
-      }
-    });
-
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const message = input.value.trim();
-      if (!message || send.disabled) return;
-      add('user', message);
-      input.value = '';
-      input.style.height = 'auto';
-      send.disabled = true;
-      const pending = add('bot', '…');
-      pending.classList.add('typing');
-
-      try {
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message, session })
-        });
-        const data = await response.json();
-        pending.classList.remove('typing');
-        pending.lastChild.textContent = response.ok ? data.answer : ('Erreur : ' + (data.detail || response.status));
-      } catch (error) {
-        pending.classList.remove('typing');
-        pending.lastChild.textContent = 'Erreur réseau : ' + error;
-      } finally {
-        send.disabled = false;
-        input.focus();
-      }
-    });
-  </script>
+  <script src="/static/hud.js" defer></script>
 </body>
 </html>

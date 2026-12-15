@@ -7,7 +7,9 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import typer
@@ -18,6 +20,7 @@ from rich.table import Table
 
 from venom import __version__
 from venom.config import Config, data_dir, init_config, load_config
+from venom.events import EventBus
 from venom.llm.base import LLMError, ToolCall
 from venom.llm.ollama import OllamaLLM
 from venom.memory.store import MemoryStore
@@ -270,18 +273,41 @@ def doctor(config: Path | None = CONFIG_OPTION) -> None:
     except Exception as exc:  # pragma: no cover - dépend du système
         add("Audio", "warn", str(exc))
 
-    if cfg.voice.wakeword_model:
-        wake_ok = Path(cfg.voice.wakeword_model).expanduser().is_file()
-        wake_dep = importlib.util.find_spec("openwakeword") is not None
-        status = "ok" if wake_ok and wake_dep else "warn"
-        detail = f"{cfg.voice.wakeword_model}"
+    wake_engine = cfg.voice.wake_engine.strip().lower()
+    if wake_engine in {"", "off", "none", "disabled"}:
+        add("Mot de réveil", "warn", "désactivé — mode push-to-talk")
+    elif wake_engine == "vosk":
+        from venom.voice.wake import default_vosk_model_path, vosk_model_ready
+
+        wake_model = (
+            Path(cfg.voice.wakeword_model).expanduser()
+            if cfg.voice.wakeword_model
+            else default_vosk_model_path()
+        )
+        wake_ok = vosk_model_ready(wake_model)
+        wake_dep = importlib.util.find_spec("vosk") is not None
+        detail = str(wake_model)
         if not wake_ok:
-            detail += " — fichier introuvable"
+            detail += " — `venom wake-setup`"
         if not wake_dep:
             detail += " — `uv sync --extra wake`"
-        add("Mot de réveil", status, detail)
+        add("Mot de réveil", "ok" if wake_ok and wake_dep else "warn", detail)
+    elif wake_engine in {"openwakeword", "openwake", "oww"}:
+        wake_model = (
+            Path(cfg.voice.wakeword_model).expanduser()
+            if cfg.voice.wakeword_model
+            else None
+        )
+        wake_ok = bool(wake_model and wake_model.is_file())
+        wake_dep = importlib.util.find_spec("openwakeword") is not None
+        detail = str(wake_model) if wake_model else "modèle .onnx non configuré"
+        if wake_model and not wake_ok:
+            detail += " — fichier introuvable"
+        if not wake_dep:
+            detail += " — `uv sync --extra wake-oww`"
+        add("Mot de réveil", "ok" if wake_ok and wake_dep else "warn", detail)
     else:
-        add("Mot de réveil", "warn", "non configuré — mode push-to-talk")
+        add("Mot de réveil", "warn", f"moteur inconnu : {cfg.voice.wake_engine}")
 
     missing = [
         name
@@ -421,18 +447,18 @@ def voice(
         None, "--file", help="Teste le pipeline sur un WAV, sans micro."
     ),
 ) -> None:
-    """Mode vocal : push-to-talk, ou mot de réveil si configuré."""
+    """Mode vocal : mot de réveil Vosk, ou push-to-talk si désactivé."""
     cfg = _load(config)
     try:
         from venom.voice.audio import audio_backend
         from venom.voice.loop import VoiceLoop
         from venom.voice.stt import WhisperSTT
         from venom.voice.tts import build_tts
-        from venom.voice.wake import WakeError, WakeWord
+        from venom.voice.wake import WakeError, build_wake_word
     except ImportError as exc:
         console.print(
             f"[red]Dépendances voix manquantes : {escape(str(exc))}[/red]\n"
-            "Lance `uv sync --extra voice`."
+            "Lance `uv sync --extra voice --extra wake`."
         )
         raise typer.Exit(1) from exc
 
@@ -449,16 +475,161 @@ def voice(
     except LLMError as exc:
         console.print(f"[yellow]{escape(str(exc))}[/yellow]")
     wake = None
-    if cfg.voice.wakeword_model:
+    if file is None and cfg.voice.wake_engine.strip().lower() not in {
+        "",
+        "off",
+        "none",
+        "disabled",
+    }:
         try:
-            wake = WakeWord(cfg.voice)
+            wake = build_wake_word(cfg.voice)
         except WakeError as exc:
-            console.print(f"[yellow]Mot de réveil désactivé : {escape(str(exc))}[/yellow]")
+            console.print(f"[yellow]Mot de réveil indisponible : {escape(str(exc))}[/yellow]")
+            console.print("[dim]Passage en push-to-talk.[/dim]")
     loop = VoiceLoop(cfg, runtime.agent, stt, tts, wake)
     if file is not None:
         loop.run_file(str(file))
         return
     loop.run(once=once)
+
+
+@app.command("wake-setup")
+def wake_setup(config: Path | None = CONFIG_OPTION) -> None:
+    """Télécharge le modèle Vosk français (≈ 66 Mo)."""
+    _load(config)
+    from venom.voice.wake import install_vosk_model
+
+    try:
+        path = install_vosk_model(progress=lambda message: console.print(message))
+    except Exception as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(f"[green]Mot de réveil prêt :[/] {path}")
+    console.print("Lance `venom voice` ou `venom hud`.")
+
+
+@app.command("wake-test")
+def wake_test(
+    config: Path | None = CONFIG_OPTION,
+    file: Path | None = typer.Option(None, "--file", help="WAV 16 bits à tester."),
+    mic: bool = typer.Option(False, "--mic", help="Écoute le micro."),
+) -> None:
+    """Teste la détection de « Hey Venom » sur un WAV ou au micro."""
+    cfg = _load(config)
+    if mic and file is not None:
+        console.print("[red]Choisis `--file` ou `--mic`, pas les deux.[/red]")
+        raise typer.Exit(1)
+    if not mic and file is None:
+        console.print("[red]Indique `--file` ou `--mic`.[/red]")
+        raise typer.Exit(1)
+
+    from venom.voice.wake import WakeError, build_wake_word
+
+    try:
+        wake = build_wake_word(cfg.voice)
+    except WakeError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+    if wake is None:
+        console.print("[red]Mot de réveil désactivé dans la configuration.[/red]")
+        raise typer.Exit(1)
+
+    try:
+        if mic:
+            console.print("Dis « Hey Venom »…")
+            matched = wake.wait()
+            transcripts: list[str] = []
+        else:
+            assert file is not None
+            matched, transcripts = wake.detect_file(file)
+    except Exception as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(1) from exc
+
+    for text in transcripts:
+        console.print(f"[dim]Transcription : {escape(text)}[/dim]")
+    if matched:
+        console.print("[green]Mot de réveil détecté.[/green]")
+        return
+    console.print("[yellow]Aucun mot de réveil détecté.[/yellow]")
+    raise typer.Exit(1)
+
+
+@app.command()
+def hud(
+    config: Path | None = CONFIG_OPTION,
+    open_browser: bool = typer.Option(
+        True, "--open/--no-open", help="Ouvre le HUD dans le navigateur."
+    ),
+    once: bool = typer.Option(False, "--once", help="Un seul tour vocal puis quitte."),
+) -> None:
+    """Lance le HUD circulaire et l'écoute vocale dans le même processus."""
+    cfg = _load(config)
+    try:
+        import uvicorn
+
+        from venom.server.app import create_app
+        from venom.voice.audio import audio_backend
+        from venom.voice.loop import VoiceLoop
+        from venom.voice.stt import WhisperSTT
+        from venom.voice.tts import build_tts
+        from venom.voice.wake import WakeError, build_wake_word
+    except ImportError as exc:
+        console.print(f"[red]Dépendances manquantes : {escape(str(exc))}[/red]")
+        console.print("Lance `uv sync --extra voice --extra wake --extra server`.")
+        raise typer.Exit(1) from exc
+
+    if audio_backend() == "none":
+        console.print("[red]Aucun micro détecté (arecord ou sounddevice).[/red]")
+        raise typer.Exit(1)
+
+    events = EventBus()
+    server_app = create_app(cfg=cfg, events=events, voice=True)
+
+    wake = None
+    if cfg.voice.wake_engine.strip().lower() not in {"", "off", "none", "disabled"}:
+        try:
+            wake = build_wake_word(cfg.voice)
+        except WakeError as exc:
+            console.print(f"[yellow]Mot de réveil indisponible : {escape(str(exc))}[/yellow]")
+            console.print("[dim]Le HUD reste utilisable, mais la voix passera par Entrée.[/dim]")
+
+    def voice_worker() -> None:
+        try:
+            stt = WhisperSTT(cfg.stt)
+            tts = build_tts(cfg.tts)
+            VoiceLoop(
+                cfg,
+                server_app.state.runtime.agent,
+                stt,
+                tts,
+                wake,
+                events,
+            ).run(once=once)
+        except Exception as exc:  # noqa: BLE001 - affiché dans le HUD
+            events.state("error", str(exc))
+            console.print(f"[red]Erreur vocale : {escape(str(exc))}[/red]")
+
+    threading.Thread(target=voice_worker, daemon=True).start()
+
+    url_host = (
+        "127.0.0.1"
+        if cfg.server.host in {"", "0.0.0.0", "::"}
+        else cfg.server.host
+    )
+    url = f"http://{url_host}:{cfg.server.port}"
+    console.print(f"[green]HUD :[/] {url}")
+    if open_browser:
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    try:
+        uvicorn.run(
+            server_app,
+            host=cfg.server.host,
+            port=cfg.server.port,
+            log_level="warning",
+        )
+    except KeyboardInterrupt:
+        pass
 
 
 @app.command()
@@ -467,7 +638,7 @@ def serve(
     host: str | None = typer.Option(None, help="Adresse d'écoute."),
     port: int | None = typer.Option(None, help="Port d'écoute."),
 ) -> None:
-    """Lance l'interface web locale (FastAPI)."""
+    """Lance le HUD et le serveur web, sans micro (chat texte)."""
     cfg = _load(config)
     try:
         import uvicorn

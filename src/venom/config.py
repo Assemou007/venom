@@ -76,8 +76,13 @@ class VoiceConfig:
     silence_ms: int = 900
     max_record_s: float = 20.0
     start_timeout_s: float = 8.0
+    wake_engine: str = "vosk"
     wakeword_model: str = ""
+    wakeword_phrases: list[str] = field(
+        default_factory=lambda: ["hey venom", "venom"]
+    )
     wakeword_threshold: float = 0.5
+    wakeword_min_confidence: float = 0.6
 
 
 @dataclass

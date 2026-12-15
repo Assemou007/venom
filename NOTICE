@@ -13,6 +13,9 @@ Le code de Venom est sous licence MIT (voir LICENSE).
   Crédit : SIWIS (University of Edinburgh) / voix Piper.
   https://datashare.is.ed.ac.uk/handle/10283/2353
 - **openWakeWord** : Apache 2.0 — https://github.com/dscripka/openWakeWord
+- **Vosk** : Apache 2.0 — https://github.com/alphacep/vosk-api
+- **Modèle Vosk français `vosk-model-small-fr-0.22`** : distribué par
+  Alpha Cephei — https://alphacephei.com/vosk/models
 - **Ollama** : MIT — https://github.com/ollama/ollama
 
 ## Services optionnels

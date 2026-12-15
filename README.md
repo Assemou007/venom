@@ -11,7 +11,11 @@ MVP fonctionnel, pas encore un assistant omniscient.
 ## Ce qui marche déjà
 
 - **Conversation texte** en CLI, avec historique de session.
-- **Conversation vocale** en push-to-talk : Whisper local → agent → Piper local.
+- **Conversation vocale** avec mot de réveil local « Hey Venom » (Vosk) ou
+  push-to-talk : Whisper local → agent → Piper local.
+- **HUD circulaire** façon interface de science-fiction : anneau animé qui
+  réagit au niveau, à la tonalité et à l'état de Venom (écoute, réflexion,
+  parole) via WebSocket.
 - **Boucle d'outils** : le modèle peut appeler des fonctions et vérifier leurs
   résultats avant de répondre.
 - **Mémoire durable** : faits et préférences dans SQLite, recherche FTS5.
@@ -23,23 +27,25 @@ MVP fonctionnel, pas encore un assistant omniscient.
 - **E-mail** : lecture/recherche IMAP et envoi SMTP avec confirmation.
 - **Home Assistant** : lecture d'état et appel de services.
 - **Agenda** : lecture d'un export ICS local, distant ou CalDAV.
-- **Interface web locale** pour discuter dans le navigateur.
+- **Interface web locale** : HUD animé et panneau de conversation.
 - **Fournisseur LLM interchangeable** : Ollama local ou toute API
   OpenAI-compatible (Groq, OpenRouter, vLLM…).
 
-Pas encore là : mot de réveil « Hey Venom » fourni clé en main, streaming
-audio barge-in, pièces jointes e-mail, satellites ESP32. Voir la
-[roadmap](#roadmap).
+Pas encore là : streaming audio barge-in, pièces jointes e-mail, satellites
+ESP32. Voir la [roadmap](#roadmap).
 
 ## Architecture
 
 ```
-Micro ──> VAD/PTT ──> faster-whisper ──> Agent ──> Piper ──> Haut-parleur
-                                          │
-                                          ├── Ollama / API OpenAI-compatible
-                                          ├── outils (système, fichiers, web,
-                                          │   e-mail, Home Assistant, agenda)
-                                          └── mémoire SQLite + FTS5
+Micro ──> mot de réveil / VAD ──> faster-whisper ──> Agent ──> Piper ──> Haut-parleur
+                                             │
+                                             ├── Ollama / API OpenAI-compatible
+                                             ├── outils (système, fichiers, web,
+                                             │   e-mail, Home Assistant, agenda)
+                                             └── mémoire SQLite + FTS5
+
+Boucle vocale ──> EventBus ──> WebSocket /api/events ──> HUD (canvas)
+
 ```
 
 Le mode texte et l'interface web passent par le même agent, sans la couche
@@ -55,8 +61,8 @@ Prérequis : Linux, Python 3.11–3.13, [uv](https://docs.astral.sh/uv/),
 git clone https://github.com/Assemou007/venom.git
 cd venom
 
-# Dépendances de base + voix + interface web
-uv sync --extra voice --extra server
+# Dépendances de base + voix + mot de réveil + interface web
+uv sync --extra voice --extra wake --extra server
 
 # Un petit modèle qui tient sur un CPU et sait appeler des outils
 ollama pull qwen3.5:2b-q4_K_M
@@ -69,21 +75,19 @@ uv run venom warmup        # optionnel : précharge le modèle et le cache
 # Conversation texte
 uv run venom chat
 
-# Voix (push-to-talk)
+# Voix : mot de réveil « Hey Venom » + HUD circulaire
 uv run venom voice-setup   # télécharge la voix Piper française (~61 Mo)
-uv run venom voice
+uv run venom wake-setup    # télécharge le modèle Vosk français (~66 Mo)
+uv run venom hud
 ```
 
-Pour l'interface web :
-
-```bash
-uv run venom serve
-# http://127.0.0.1:8765
-```
+`venom hud` ouvre <http://127.0.0.1:8765> et démarre l'écoute dans le même
+processus. Pour parler sans mot de réveil : `uv run venom voice` puis Entrée
+(push-to-talk), ou `uv run venom serve` pour le HUD sans micro.
 
 `venom doctor` est le point de départ quand quelque chose coince : il vérifie
-Python, Ollama, le modèle, Whisper, Piper, le micro, Home Assistant, l'e-mail
-et l'agenda.
+Python, Ollama, le modèle, Whisper, Piper, le mot de réveil, le micro, Home
+Assistant, l'e-mail et l'agenda.
 
 ## Configuration
 
@@ -115,7 +119,10 @@ tts:
 
 voice:
   silence_ms: 900       # fin de phrase après 0,9 s de silence
-  wakeword_model: ""    # chemin vers un .onnx openWakeWord
+  wake_engine: vosk     # vosk | openwakeword | off
+  wakeword_model: ""    # vide = modèle Vosk auto ; sinon .onnx openWakeWord
+  wakeword_phrases: ["hey venom", "venom"]
+  wakeword_min_confidence: 0.6
 
 tools:
   workspace: ~          # racine autorisée pour les fichiers
@@ -183,10 +190,11 @@ utilisation quotidienne intensive, un Ollama local reste le plus prévisible.
   `fr_FR-siwis-medium` (CC-BY 4.0). Rapide sur CPU.
 - **Entrée** : `arecord` (ALSA) si PortAudio n'est pas disponible, sinon
   `sounddevice`.
-- **Mot de réveil** : le mode par défaut est push-to-talk (Entrée). Un modèle
-  openWakeWord peut être branché via `voice.wakeword_model`. Un « Hey Venom »
-  custom demande un petit entraînement : voir
-  [docs/WAKE_WORD.md](docs/WAKE_WORD.md).
+- **Mot de réveil** : [Vosk](https://alphacephei.com/vosk/) avec une grammaire
+  fermée (`hey venom`, `venom`, variantes), modèle français de 66 Mo. C'est le
+  mode par défaut ; lance `uv run venom wake-setup` une fois. Un modèle
+  openWakeWord `.onnx` reste branchable via `voice.wake_engine: openwakeword`.
+  Détails et réglages : [docs/WAKE_WORD.md](docs/WAKE_WORD.md).
 
 Latence observée sur un CPU 4 cœurs / 7 Go avec Qwen 2B Q4 : environ 2–5 s
 après la fin de la phrase, modèle chaud et cache de prompt rempli. Le premier
@@ -198,7 +206,24 @@ Pour tester le pipeline voix sans micro (fichier WAV 16 kHz) :
 
 ```bash
 uv run venom voice --file /chemin/question.wav
+uv run venom wake-test --file /chemin/hey_venom.wav
 ```
+
+### HUD
+
+Le HUD est servi par FastAPI (`/`) et se connecte à `/api/events` en
+WebSocket. La boucle vocale publie deux flux :
+
+- un **état** (`idle`, `wake`, `listening`, `transcribing`, `thinking`,
+  `speaking`, `error`) avec un libellé ;
+- des **mesures audio** ~15 fois par seconde : niveau RMS normalisé et
+  centroïde spectral (grave → aigu).
+
+Le canvas dessine des anneaux, un waveform radial, un cœur lumineux et des
+particules ; chaque état change la couleur et la vitesse, et la voix module le
+rayon, la teinte et la luminosité. Pendant la synthèse Piper, les niveaux sont
+publiés au rythme de la lecture pour que le cercle suive les mots. Les réglages
+audio restent locaux : le navigateur ne reçoit que des nombres, jamais l'audio.
 
 ## Outils et sécurité
 
@@ -235,9 +260,10 @@ src/venom/
   agent/       boucle LLM + prompt
   llm/         Ollama et API OpenAI-compatible
   tools/       registre + outils système/fichiers/web/e-mail/HA/agenda
-  voice/       audio, STT, TTS, wake word, boucle vocale
+  voice/       audio, STT, TTS, mot de réveil, caractéristiques audio, boucle
+  events.py    bus d'événements thread-safe vers le HUD
   memory/      SQLite + FTS5
-  server/      FastAPI + interface web
+  server/      FastAPI, WebSocket /api/events, HUD canvas
   cli.py       commandes `venom`
 ```
 
@@ -248,7 +274,7 @@ un fournisseur LLM : implémente `chat()` et retourne `LLMResponse` /
 
 ## Roadmap
 
-- [ ] Mot de réveil « Hey Venom » pré-entraîné + script de training reproductible.
+- [x] Mot de réveil « Hey Venom » local (Vosk) + HUD circulaire réactif.
 - [ ] Streaming STT/LLM/TTS et barge-in (couper Venom en parlant).
 - [ ] E-mail : pièces jointes, dossiers, brouillons et réponses.
 - [ ] CalDAV en écriture (créer ou modifier des événements).
@@ -273,7 +299,9 @@ Code sous [MIT](LICENSE). Crédits détaillés : [NOTICE](NOTICE).
 - [Piper](https://github.com/rhasspy/piper) (MIT) et la voix
   `fr_FR-siwis-medium` (dataset SIWIS, CC-BY 4.0) pour la synthèse.
 - [openWakeWord](https://github.com/dscripka/openWakeWord) (Apache 2.0) pour le
-  mot de réveil.
+  mot de réveil optionnel.
+- [Vosk](https://alphacephei.com/vosk/) (Apache 2.0) et le modèle français
+  `vosk-model-small-fr-0.22` pour le mot de réveil par défaut.
 - [Home Assistant](https://www.home-assistant.io/) pour l'API domotique.
 
 Venom n'est affilié ni à Marvel ni à aucun de ces projets.
