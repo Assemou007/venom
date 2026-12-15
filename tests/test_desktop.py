@@ -8,8 +8,10 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
+try:
+    from PySide6.QtWidgets import QApplication  # noqa: E402
+except ImportError as exc:  # bibliothèques Qt système absentes
+    pytest.skip(f"Qt indisponible : {exc}", allow_module_level=True)
 
 from venom.config import Config  # noqa: E402
 from venom.desktop.hud import HudWidget  # noqa: E402

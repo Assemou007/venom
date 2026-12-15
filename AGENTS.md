@@ -13,7 +13,7 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 - Chat : `uv run venom chat` — réponse unique : `uv run venom ask "..."` (refuse les confirmations) — voix : `uv run venom voice` — HUD + voix : `uv run venom hud`
 - Mot de réveil : `uv run venom wake-setup`, puis `uv run venom wake-test --file audio.wav` ou `--mic`
 - Voix sans micro : `uv run venom voice --file /chemin/audio.wav` (WAV PCM 16 bits)
-- CI : `uv sync --extra dev`, `ruff`, `pytest` (`.github/workflows/ci.yml`).
+- CI : `uv sync --extra dev --extra desktop`, `ruff`, `pytest` (`.github/workflows/ci.yml`), avec les bibliothèques Qt système (`libegl1`, etc.).
 
 ## Pièges spécifiques
 
@@ -31,7 +31,7 @@ Assistant personnel local-first : CLI, voix et web partagent le même agent et l
 - Tests Qt/voix : `QT_QPA_PLATFORM=offscreen` et `pytest.importorskip` si l'extra manque.
 - Config : `$VENOM_CONFIG` > `./config.yaml` > `~/.config/venom/config.yaml`. `config.yaml`, `.env`, `*.db`, `dist/`, `voices/`, `*.wav` ne sont pas versionnés.
 - Tests rapides, sans Ollama/micro/réseau/Whisper : utiliser des faux LLM/outils (`tests/test_agent.py`) et `tmp_path` pour la mémoire, jamais la DB réelle.
-- La CI n'installe que `--extra dev` : un test qui importe FastAPI, faster-whisper, Piper ou numpy doit ajouter l'extra à la CI ou sortir de la suite par défaut (`pytest.importorskip`).
+- La CI n'installe que `--extra dev --extra desktop` : un test qui importe FastAPI, faster-whisper, Piper ou numpy doit ajouter l'extra à la CI ou sortir de la suite par défaut (`pytest.importorskip`).
 - `uv.lock` est versionné : `uv lock` après toute modification des dépendances.
 - CI : `setup-uv` épinglé à `v10.4.2` ; il n'existe pas de tag flottant `v10`, vérifier avec `gh api repos/astral-sh/setup-uv/tags` avant de bumper.
 
