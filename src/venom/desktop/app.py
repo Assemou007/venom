@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMenu, QMessageBox, QSystem
 
 from venom import __version__, autostart
 from venom.config import Config, load_config
-from venom.desktop.services import ChatService, ConfirmationBroker, LockedAgent
+from venom.desktop.services import LockedAgent
 from venom.desktop.settings import SettingsDialog
 from venom.desktop.theme import build_stylesheet, venom_icon
 from venom.desktop.voice import VoiceWorker
@@ -24,7 +24,9 @@ from venom.desktop.window import VenomWindow
 from venom.runtime import build_runtime
 
 logger = logging.getLogger("venom.desktop")
-INSTANCE_KEY = f"venom-desktop-{os.getuid()}"
+INSTANCE_KEY = os.environ.get(
+    "VENOM_INSTANCE_KEY", f"venom-desktop-{os.getuid()}"
+)
 
 
 def _setup_logging() -> Path:
@@ -103,14 +105,11 @@ class DesktopApp(QObject):
 
         runtime = build_runtime(cfg)
         self.agent = LockedAgent(runtime.agent)
-        self.broker = ConfirmationBroker(self)
-        self.chat = ChatService(self.agent, self.broker, parent=self)
         self.tray: QSystemTrayIcon | None = None
 
         self.tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.window = VenomWindow(
             cfg,
-            self.chat,
             can_hide=self.tray_available,
             voice=voice,
         )
@@ -118,7 +117,6 @@ class DesktopApp(QObject):
         self.window.settings_requested.connect(self.open_settings)
         self.window.hidden.connect(self._on_hidden)
         self.window.quit_requested.connect(self.quit)
-        self.broker.requested.connect(self._ask_confirmation)
 
         self.worker: VoiceWorker | None = None
         if voice:
@@ -126,14 +124,14 @@ class DesktopApp(QObject):
             self.worker.signals.state_changed.connect(self._on_voice_state)
             self.worker.signals.audio_frame.connect(self.window.set_audio)
             self.worker.signals.transcript_ready.connect(self._on_transcript)
-            self.worker.signals.answer_ready.connect(self.window.add_bot_message)
+            self.worker.signals.answer_ready.connect(self._on_answer)
             self.worker.signals.failed.connect(self._on_voice_failure)
             self.worker.signals.notice.connect(self.window.add_notice)
             self.worker.signals.action_requested.connect(self._on_session_action)
             self.worker.signals.confirm_requested.connect(self._on_confirm_requested)
             self.worker.start()
         else:
-            self.window.set_state("idle", "Mode texte — la voix est désactivée")
+            self.window.set_state("idle", "Voix désactivée (--no-voice)")
 
         self.tray = self._build_tray()
         if self.tray is not None:
@@ -166,7 +164,7 @@ class DesktopApp(QObject):
         tray = QSystemTrayIcon(venom_icon(64), self)
         menu = QMenu()
         show_action = QAction("Afficher Venom", menu)
-        show_action.triggered.connect(lambda: self.window.show_window(focus_chat=True))
+        show_action.triggered.connect(lambda: self.window.show_window(focus=True))
         menu.addAction(show_action)
         if self.worker is not None:
             talk = QAction("Parler maintenant", menu)
@@ -216,15 +214,13 @@ class DesktopApp(QObject):
 
     def listen_now(self) -> None:
         if self.worker is None:
-            self.window.add_notice("La voix est désactivée. Utilise le chat texte.")
+            self.window.add_notice("La voix est désactivée.")
             return
         self.window.show_window()
         self.worker.listen_now()
 
     def _on_voice_state(self, state: str, detail: str) -> None:
-        self.window.set_state(state, detail)
-        if state in {"wake", "listening"} and not self.window.isVisible():
-            self.window.show_window()
+        self.window.apply_voice_state(state, detail)
         if state == "error":
             logger.warning("État vocal en erreur : %s", detail)
             if not self.window.isVisible() and self.tray is not None:
@@ -236,9 +232,12 @@ class DesktopApp(QObject):
                 )
 
     def _on_transcript(self, text: str) -> None:
-        self.window.add_user_message(text)
+        self.window.show_transcript(text)
         if not self.window.isVisible():
             self.window.show_window()
+
+    def _on_answer(self, text: str) -> None:
+        self.window.show_answer(text)
 
     def _on_voice_failure(self, message: str) -> None:
         logger.error("%s", message)
@@ -271,17 +270,6 @@ class DesktopApp(QObject):
             self.worker.resolve_confirmation(
                 answer == QMessageBox.StandardButton.Yes
             )
-
-    def _ask_confirmation(self, question: str) -> None:
-        self.window.show_window()
-        answer = QMessageBox.question(
-            self.window,
-            "Confirmation requise",
-            question,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        self.broker.resolve(answer == QMessageBox.StandardButton.Yes)
 
     def _on_hidden(self) -> None:
         if self.tray is not None and not self._hidden_notice_shown:
@@ -333,7 +321,6 @@ class DesktopApp(QObject):
         if getattr(self, "_shutdown_done", False):
             return
         self._shutdown_done = True
-        self.broker.cancel()
         if self.worker is not None:
             self.worker.shutdown()
         if self.tray is not None:
@@ -345,7 +332,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="venom-app", description="Venom desktop")
     parser.add_argument("--config", "-c", type=Path, default=None)
     parser.add_argument("--background", action="store_true", help="Démarrer masqué en veille.")
-    parser.add_argument("--no-voice", action="store_true", help="Chat texte uniquement.")
+    parser.add_argument("--no-voice", action="store_true", help="Désactive la voix (HUD et feuille de route seulement).")
     parser.add_argument("--version", action="store_true")
     return parser.parse_args(argv)
 
@@ -392,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.critical(None, "Venom", f"Démarrage impossible :\n{exc}\n\nJournal : {log_path}")
         return 1
 
-    instance.activated.connect(lambda: desktop.window.show_window(focus_chat=True))
+    instance.activated.connect(lambda: desktop.window.show_window(focus=True))
     application.aboutToQuit.connect(desktop._shutdown)
 
     screenshot = os.environ.get("VENOM_DESKTOP_SCREENSHOT", "").strip()

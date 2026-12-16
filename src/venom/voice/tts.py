@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,29 @@ SUPPORTED_VOICES = {"fr_FR-siwis-medium"}
 
 class TTSError(RuntimeError):
     pass
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
+
+
+def split_sentences(text: str, max_chars: int = 180) -> list[str]:
+    """Découpe la réponse en morceaux prononçables pour commencer plus tôt."""
+    parts = [part.strip() for part in _SENTENCE_END.split(text) if part.strip()]
+    chunks: list[str] = []
+    for part in parts:
+        while len(part) > max_chars:
+            cut = part.rfind(",", 0, max_chars)
+            if cut < max_chars // 2:
+                cut = part.rfind(" ", 0, max_chars)
+            if cut < max_chars // 2:
+                cut = max_chars
+            head = part[:cut].strip()
+            if head:
+                chunks.append(head)
+            part = part[cut:].lstrip(" ,;:")
+        if part:
+            chunks.append(part)
+    return chunks
 
 
 def voices_dir() -> Path:
@@ -77,6 +101,7 @@ class PiperTTS:
         self.binary = self._find_binary()
         self._voice = None
         self._voice_error: Exception | None = None
+        self._voice_lock = threading.Lock()
 
     @staticmethod
     def _find_binary() -> str | None:
@@ -101,20 +126,23 @@ class PiperTTS:
         """Charge Piper en Python (recommandé) avec repli sur le binaire."""
         if self._voice is not None:
             return self._voice
-        if self._voice_error is not None:
-            return None
-        try:
-            from piper_tts import PiperVoice
-        except ImportError:
-            self._voice_error = ImportError("piper_tts absent")
-            return None
-        self.ensure_model()
-        try:
-            self._voice = PiperVoice.load(self.model_path)
-        except Exception as exc:  # noqa: BLE001 - repli binaire
-            self._voice_error = exc
-            return None
-        return self._voice
+        with self._voice_lock:
+            if self._voice is not None:
+                return self._voice
+            if self._voice_error is not None:
+                return None
+            try:
+                from piper_tts import PiperVoice
+            except ImportError:
+                self._voice_error = ImportError("piper_tts absent")
+                return None
+            self.ensure_model()
+            try:
+                self._voice = PiperVoice.load(self.model_path)
+            except Exception as exc:  # noqa: BLE001 - repli binaire
+                self._voice_error = exc
+                return None
+            return self._voice
 
     def _synthesize_python(self, text: str, output: Path) -> bool:
         voice = self._load_voice()
@@ -150,6 +178,11 @@ class PiperTTS:
         if proc.returncode != 0 or not output.is_file():
             raise TTSError(f"Piper a échoué : {(proc.stderr or '').strip()[:500]}")
 
+    def preload(self) -> None:
+        """Charge la voix Piper une fois, hors du premier tour de parole."""
+        self.ensure_model()
+        self._load_voice()
+
     def speak(
         self,
         text: str,
@@ -159,6 +192,14 @@ class PiperTTS:
         if not text:
             return
         self.ensure_model()
+        for chunk in split_sentences(text):
+            self._speak_chunk(chunk, on_frame)
+
+    def _speak_chunk(
+        self,
+        text: str,
+        on_frame: Callable[[float, float], None] | None = None,
+    ) -> None:
         with tempfile.NamedTemporaryFile(
             suffix=".wav", dir=voices_dir(), delete=False
         ) as temporary:

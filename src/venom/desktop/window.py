@@ -1,6 +1,8 @@
-"""Fenêtre native de Venom : HUD à gauche, conversation à droite."""
+"""Fenêtre native de Venom : HUD à gauche, feuille de route à droite."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
@@ -11,16 +13,14 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
-    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from venom.config import Config
 from venom.desktop.hud import HudWidget
-from venom.desktop.services import ChatService
+from venom.desktop.roadmap import RoadmapPanel
 from venom.desktop.theme import STATE_LABELS, venom_icon
 
 STATE_TITLES = {
@@ -34,35 +34,6 @@ STATE_TITLES = {
 }
 
 
-class ChatInput(QTextEdit):
-    submitted = Signal()
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - API Qt
-        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
-            if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-                self.submitted.emit()
-                event.accept()
-                return
-        super().keyPressEvent(event)
-
-
-class ChatBubble(QFrame):
-    def __init__(self, role: str, text: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("BubbleUser" if role == "user" else "BubbleBot")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(13, 9, 13, 10)
-        layout.setSpacing(3)
-        label = QLabel("VOUS" if role == "user" else "VENOM")
-        label.setObjectName("BubbleRole")
-        body = QLabel(text)
-        body.setWordWrap(True)
-        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        layout.addWidget(label)
-        layout.addWidget(body)
-
-
 class VenomWindow(QMainWindow):
     ptt_requested = Signal()
     settings_requested = Signal()
@@ -72,19 +43,17 @@ class VenomWindow(QMainWindow):
     def __init__(
         self,
         cfg: Config,
-        chat: ChatService,
         parent: QWidget | None = None,
         *,
         can_hide: bool = True,
         voice: bool = True,
+        roadmap_path: str | Path | None = None,
     ) -> None:
         super().__init__(parent)
         self.cfg = cfg
-        self.chat = chat
         self.can_hide = can_hide
         self.voice_enabled = voice
         self._allow_close = False
-        self._thinking_label: QLabel | None = None
 
         self.setWindowTitle(f"{cfg.name} — assistant personnel")
         self.setWindowIcon(venom_icon())
@@ -103,16 +72,13 @@ class VenomWindow(QMainWindow):
         body = QHBoxLayout()
         body.setSpacing(12)
         body.addWidget(self._build_stage(), 3)
-        body.addWidget(self._build_chat_panel(), 2)
+        self.roadmap = RoadmapPanel(roadmap_path)
+        body.addWidget(self.roadmap, 2)
         outer.addLayout(body, 1)
 
-        chat.reply.connect(self.add_bot_message)
-        chat.failed.connect(lambda message: self.add_notice(f"Erreur : {message}"))
-        chat.thinking.connect(self.set_thinking)
-        chat.action.connect(self._on_chat_action)
-        chat.tool.connect(lambda name: self.set_detail(f"Outil : {name}"))
-
-        self._load_history()
+        self._notice_timer = QTimer(self)
+        self._notice_timer.setSingleShot(True)
+        self._notice_timer.timeout.connect(self._clear_notice)
 
     # ------------------------------------------------------------------ structure
 
@@ -161,7 +127,7 @@ class VenomWindow(QMainWindow):
         state_label.setObjectName("StateLabel")
         header.addWidget(state_label)
         header.addStretch(1)
-        session = QLabel("SESSION VOCALE" if self.voice_enabled else "SESSION TEXTE")
+        session = QLabel("SESSION VOCALE" if self.voice_enabled else "MODE SANS VOIX")
         session.setObjectName("MetricLabel")
         header.addWidget(session)
         layout.addLayout(header)
@@ -172,8 +138,9 @@ class VenomWindow(QMainWindow):
         layout.addWidget(title)
         self.state_title = title
 
-        detail = QLabel("Dis « Hey Venom »")
+        detail = QLabel("Dis « Hey Venom »" if self.voice_enabled else "Voix désactivée")
         detail.setObjectName("StateDetail")
+        detail.setWordWrap(True)
         layout.addWidget(detail)
         self.state_detail = detail
 
@@ -188,6 +155,14 @@ class VenomWindow(QMainWindow):
         self.tone_bar, self.tone_value = self._metric(metrics, "TONALITÉ", "0 %")
         layout.addLayout(metrics)
 
+        exchange = QLabel("")
+        exchange.setObjectName("LastExchange")
+        exchange.setWordWrap(True)
+        exchange.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        exchange.setMaximumHeight(56)
+        layout.addWidget(exchange)
+        self.exchange_label = exchange
+
         controls = QHBoxLayout()
         talk = QPushButton("◉  Parler")
         talk.setObjectName("TalkButton")
@@ -196,17 +171,25 @@ class VenomWindow(QMainWindow):
             talk.clicked.connect(self.ptt_requested.emit)
         else:
             talk.setEnabled(False)
-            talk.setToolTip("Voix désactivée : utilise le chat texte.")
+            talk.setToolTip("Voix désactivée.")
         controls.addWidget(talk)
+        self.talk = talk
         controls.addStretch(1)
         hint = QLabel(
-            "« Hey Venom » ouvre la fenêtre"
+            "« Hey Venom » ouvre la fenêtre · « au revoir » la masque"
             if self.voice_enabled
-            else "Chat texte — voix désactivée"
+            else "Mode sans voix"
         )
         hint.setObjectName("Hint")
+        hint.setWordWrap(True)
         controls.addWidget(hint)
         layout.addLayout(controls)
+
+        notice = QLabel("")
+        notice.setObjectName("Notice")
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+        self.notice_label = notice
         return stage
 
     def _metric(
@@ -234,146 +217,43 @@ class VenomWindow(QMainWindow):
         layout.addWidget(wrapper)
         return bar, number
 
-    def _build_chat_panel(self) -> QWidget:
-        panel = QFrame()
-        panel.setObjectName("ChatPanel")
-        panel.setMinimumWidth(330)
-        panel.setMaximumWidth(500)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(15, 15, 15, 14)
-        layout.setSpacing(10)
-
-        header = QHBoxLayout()
-        title = QLabel("CONVERSATION")
-        title.setObjectName("ChatHeader")
-        header.addWidget(title)
-        header.addStretch(1)
-        self.thinking_label = QLabel("")
-        self.thinking_label.setObjectName("Hint")
-        header.addWidget(self.thinking_label)
-        clear = QPushButton("Effacer")
-        clear.setObjectName("IconButton")
-        clear.setToolTip("Efface l'historique de cette session.")
-        clear.clicked.connect(self._clear_history)
-        header.addWidget(clear)
-        layout.addLayout(header)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-        scroll.viewport().setStyleSheet("background: transparent;")
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        container = QWidget()
-        container.setObjectName("ChatCanvas")
-        container.setStyleSheet("background: transparent;")
-        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        messages = QVBoxLayout(container)
-        messages.setContentsMargins(0, 2, 4, 2)
-        messages.setSpacing(8)
-        messages.addStretch(1)
-        scroll.setWidget(container)
-        self.scroll = scroll
-        self.messages_layout = messages
-        layout.addWidget(scroll, 1)
-
-        self.input = ChatInput()
-        self.input.setObjectName("Input")
-        self.input.setPlaceholderText("Écris à Venom…")
-        self.input.setFixedHeight(76)
-        self.input.submitted.connect(self._send)
-        layout.addWidget(self.input)
-
-        actions = QHBoxLayout()
-        hint = QLabel("Entrée pour envoyer · Échap pour masquer")
-        hint.setObjectName("Hint")
-        actions.addWidget(hint)
-        actions.addStretch(1)
-        send = QPushButton("Envoyer")
-        send.clicked.connect(self._send)
-        actions.addWidget(send)
-        layout.addLayout(actions)
-        return panel
-
     # ------------------------------------------------------------------ messages
 
-    def _load_history(self) -> None:
-        history = self.chat.history()
-        if not history:
-            owner = self.cfg.owner_name.strip()
-            if self.voice_enabled:
-                greeting = (
-                    f"Bonjour {owner}. Dis « Hey Venom » ou écris-moi."
-                    if owner
-                    else "Bonjour. Dis « Hey Venom » ou écris-moi."
-                )
-            else:
-                greeting = (
-                    f"Bonjour {owner}. Écris-moi." if owner else "Bonjour. Écris-moi."
-                )
-            self.add_bot_message(greeting)
-            return
-        for item in history:
-            role = "user" if item["role"] == "user" else "bot"
-            self._append_bubble(role, item["content"])
-
-    def _append_bubble(self, role: str, text: str) -> None:
-        bubble = ChatBubble(role, text)
-        self.messages_layout.insertWidget(self.messages_layout.count() - 1, bubble)
-        QTimer.singleShot(0, self._scroll_bottom)
-
-    def _scroll_bottom(self) -> None:
-        bar = self.scroll.verticalScrollBar()
-        bar.setValue(bar.maximum())
-
-    def add_user_message(self, text: str) -> None:
-        if text.strip():
-            self._append_bubble("user", text.strip())
-
-    def add_bot_message(self, text: str) -> None:
-        if text.strip():
-            self._append_bubble("bot", text.strip())
-
     def add_notice(self, text: str) -> None:
-        label = QLabel(text)
-        label.setObjectName("Notice")
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.messages_layout.insertWidget(self.messages_layout.count() - 1, label)
-        QTimer.singleShot(0, self._scroll_bottom)
+        """Affiche un message court sous le HUD, sans masquer la fenêtre."""
+        self.notice_label.setText(text.strip())
+        self._notice_timer.start(9000)
 
-    def set_thinking(self, thinking: bool) -> None:
-        self.thinking_label.setText("···" if thinking else "")
+    def _clear_notice(self) -> None:
+        self.notice_label.clear()
+
+    def show_transcript(self, text: str) -> None:
+        text = " ".join(text.split())
+        if text:
+            self.exchange_label.setText(f"Vous : {text}")
+            self.exchange_label.setToolTip(text)
+
+    def show_answer(self, text: str) -> None:
+        text = " ".join(text.split())
+        if not text:
+            return
+        self.exchange_label.setToolTip(text)
+        shortened = text if len(text) <= 220 else text[:217].rstrip() + "…"
+        self.exchange_label.setText(f"Venom : {shortened}")
 
     def set_detail(self, text: str) -> None:
         self.state_detail.setText(text)
 
-    def _send(self) -> None:
-        text = self.input.toPlainText().strip()
-        if not text:
-            return
-        self.add_user_message(text)
-        self.input.clear()
-        if not self.chat.submit(text):
-            self.add_notice("Venom est déjà en train de répondre. Patiente un instant.")
-
-    def _clear_history(self) -> None:
-        self.chat.agent.store.clear_session(self.chat.session)
-        while self.messages_layout.count() > 1:
-            item = self.messages_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-        self.add_bot_message("Historique effacé.")
-
-    def _on_chat_action(self, action: str) -> None:
-        if action == "hide":
-            self.hide_window()
-        elif action == "quit":
-            self.quit_requested.emit()
-
     # --------------------------------------------------------------------- état
+
+    def apply_voice_state(self, state: str, detail: str = "") -> None:
+        """Met à jour l'état et rouvre la fenêtre quand la voix le justifie."""
+        self.set_state(state, detail)
+        # « listening » se répète après chaque réponse : rouvrir à ce moment
+        # annulerait le bouton Masquer. On rouvre au réveil et à la
+        # transcription, c'est-à-dire quand l'utilisateur a vraiment parlé.
+        if state in {"wake", "transcribing"} and not self.isVisible():
+            self.show_window()
 
     def set_state(self, state: str, detail: str = "") -> None:
         self.hud.set_state(state)
@@ -393,12 +273,12 @@ class VenomWindow(QMainWindow):
 
     # ------------------------------------------------------------------ fenêtre
 
-    def show_window(self, focus_chat: bool = False) -> None:
+    def show_window(self, focus: bool = False) -> None:
         self.showNormal()
         self.raise_()
         self.activateWindow()
-        if focus_chat:
-            self.input.setFocus()
+        if focus:
+            self.talk.setFocus()
 
     def hide_window(self) -> None:
         self.hide()

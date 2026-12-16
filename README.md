@@ -11,15 +11,23 @@ MVP fonctionnel, pas encore un assistant omniscient.
 ## Ce qui marche déjà
 
 - **Application desktop native** (Qt/PySide6) : fenêtre, zone de notification,
-  démarrage à l'ouverture de session et assistant de configuration terminal.
-- **Conversation texte** dans la fenêtre ou en CLI, avec historique de session.
-- **Conversation vocale** avec mot de réveil local « Hey Venom » (Vosk) ou
-  push-to-talk : Whisper local → agent → Piper local.
+  démarrage à l'ouverture de session, assistant de configuration terminal et
+  interface **100 % vocale** avec feuille de route.
+- **Conversation texte** en CLI, avec historique de session. L'application
+  desktop, elle, se pilote uniquement à la voix.
+- **Conversation vocale continue** avec mot de réveil local « Hey Venom »
+  (Vosk) ou push-to-talk : Whisper local → agent → Piper local. Après le
+  réveil, plus besoin de répéter « Hey Venom » : Venom reste à l'écoute
+  jusqu'à « au revoir » ou « mets-toi en veille ».
 - **HUD circulaire natif** façon interface de science-fiction : anneaux,
   waveform et particules qui réagissent au niveau, à la tonalité et à l'état de
   Venom (écoute, réflexion, parole), sans navigateur ni moteur web.
-- **Cycle de vie vocal** : « Hey Venom » ouvre la fenêtre, « au revoir » la
-  referme et remet Venom en veille, « quitte Venom » arrête l'application.
+- **Feuille de route intégrée** : le panneau droit affiche les tâches
+  Fait / En cours / À faire depuis `~/.config/venom/roadmap.yaml`, rechargé
+  automatiquement quand le fichier change.
+- **Cycle de vie vocal** : « Hey Venom » ouvre la fenêtre, « au revoir » ou
+  « mets-toi en veille » la referme et remet Venom en veille, « quitte Venom »
+  arrête l'application.
 - **Boucle d'outils** : le modèle peut appeler des fonctions et vérifier leurs
   résultats avant de répondre.
 - **Mémoire durable** : faits et préférences dans SQLite, recherche FTS5.
@@ -42,24 +50,24 @@ ESP32. Voir la [roadmap](#roadmap).
 ## Architecture
 
 ```
-                 Fenêtre Qt native (HUD + chat + réglages)
+        Fenêtre Qt native (HUD + feuille de route + réglages)
                                  │
-                ┌────────────────┴────────────────┐
-                ▼                                 ▼
-        VoiceWorker (QThread)              ChatService
-        réveil → Whisper → TTS             texte
-                │                                 │
-                └────────────► Agent.run() ◄──────┘
-                                   │
-                    ┌──────────────┼──────────────┐
-                    ▼              ▼              ▼
-             Ollama / API    outils système   mémoire SQLite
-             OpenAI-compat   fichiers, web…   + FTS5
+                                 ▼
+                       VoiceWorker (QThread)
+                    réveil → Whisper → Piper
+                                 │
+                                 ▼
+                             Agent.run()
+                                 │
+              ┌──────────────────┼──────────────────┐
+              ▼                  ▼                  ▼
+       Ollama / API       outils système      mémoire SQLite
+       OpenAI-compat      fichiers, web…      + FTS5
 ```
 
 La fenêtre et la voix tournent dans le même processus, mais la boucle
-micro/LLM/TTS reste hors du thread graphique. L'`Agent` est partagé et
-sérialisé par un verrou : une seule génération à la fois, historique commun.
+micro/LLM/TTS reste hors du thread graphique. L'`Agent` est sérialisé par un
+verrou : une seule génération à la fois, historique de session commun.
 
 Le serveur FastAPI reste disponible pour le développement (`venom serve`,
 `venom hud`) mais n'est plus le chemin par défaut. Aucun navigateur n'est
@@ -73,7 +81,7 @@ Le paquet embarque Python, Qt, Whisper, Vosk et Piper : rien à installer à la
 main, hormis les bibliothèques audio système.
 
 ```bash
-sudo apt install ./venom-assistant_0.2.1_amd64.deb
+sudo apt install ./venom-assistant_0.3.0_amd64.deb
 venom setup          # modèle, clé éventuelle, voix, réveil, autostart
 ```
 
@@ -175,8 +183,8 @@ export VENOM_CALDAV_PASSWORD=...
 uv run venom doctor
 ```
 
-`email_send` demande confirmation en `chat`/voix et dans la fenêtre ; `ask` et
-le web refusent l'envoi. Les pièces jointes ne sont pas encore gérées. Pour
+`email_send` demande confirmation en CLI (`chat`) ou à la voix ; `ask` et le
+web refusent l'envoi. Les pièces jointes ne sont pas encore gérées. Pour
 l'agenda, `caldav_url` est prioritaire sur `ics_path`.
 
 ### Utiliser un modèle en ligne
@@ -208,11 +216,13 @@ local reste le plus prévisible.
 ## Voix
 
 - **STT** : [faster-whisper](https://github.com/SYSTRAN/faster-whisper), modèle
-  `base` en int8 par défaut (≈1,7 s pour une phrase de 1 s sur ce CPU). Le
-  modèle est téléchargé au premier usage.
+  `base-fr` en int8 sur 4 threads par défaut (variante française de `base`,
+  même ordre de vitesse). Il est préchargé au démarrage du worker et
+  téléchargé au premier usage.
 - **TTS** : [Piper](https://github.com/rhasspy/piper), voix
   `fr_FR-siwis-medium` (CC-BY 4.0). Synthèse en Python dans le processus
-  (Piper 1.9), rapide sur CPU, sans binaire externe à packager.
+  (Piper 1.9), rapide sur CPU, sans binaire externe à packager ; la réponse
+  est synthétisée phrase par phrase pour parler plus tôt.
 - **Entrée** : `arecord` (ALSA) si PortAudio n'est pas disponible, sinon
   `sounddevice`.
 - **Mot de réveil** : [Vosk](https://alphacephei.com/vosk/) avec une grammaire
@@ -236,10 +246,10 @@ uv run venom wake-test --file /chemin/hey_venom.wav
 
 ### Application desktop et HUD natif
 
-L'application est une vraie fenêtre Qt : HUD circulaire à gauche, conversation
-à droite, réglages, icône de notification et démarrage automatique. Le HUD est
-dessiné en `QPainter` (aucun navigateur, aucun serveur HTTP dans l'app) et
-anime :
+L'application est une vraie fenêtre Qt : HUD circulaire à gauche, feuille de
+route à droite, réglages, icône de notification et démarrage automatique.
+Le HUD est dessiné en `QPainter` (aucun navigateur, aucun serveur HTTP dans
+l'app) et anime :
 
 - des **anneaux**, graduations, arcs et particules orbitales ;
 - un **waveform radial** et un cœur lumineux pilotés par le **niveau RMS** et
@@ -247,14 +257,20 @@ anime :
 - des couleurs et vitesses propres aux états `idle`, `wake`, `listening`,
   `transcribing`, `thinking`, `speaking`, `error`.
 
+La feuille de route lit `~/.config/venom/roadmap.yaml` et se recharge toutes
+les deux secondes quand le fichier change : pas besoin de reconstruire le
+paquet pour cocher une tâche.
+
 Cycle de vie :
 
 | Phrase / action | Effet |
 |---|---|
 | « Hey Venom » | carillon, ouverture de la fenêtre, état `wake` puis écoute |
-| « au revoir », « bonne nuit », « tu peux partir » | réponse courte, fermeture de la fenêtre, Venom reste en veille |
+| après chaque réponse | Venom réécoute automatiquement, sans répéter le mot de réveil |
+| « au revoir », « mets-toi en veille », « bonne nuit » | réponse courte, fermeture de la fenêtre, Venom reste en veille |
 | « quitte Venom », « arrête-toi », « ferme Venom » | réponse courte puis arrêt complet |
 | bouton **Parler** | écoute immédiate (push-to-talk), même sans mot de réveil |
+| nouvelle prise de parole | réaffiche la fenêtre si elle était masquée |
 | fermeture de la fenêtre / Échap | masque dans la zone de notification |
 | menu de la zone de notification | afficher, parler, régler, redémarrer, quitter |
 
@@ -274,7 +290,7 @@ Le modèle ne reçoit que les outils déclarés dans le registre. Points importa
   (`../`) est refusée.
 - `write_file` demande une confirmation (dans la fenêtre ou en CLI) et crée un
   `.bak`.
-- `email_send` demande une confirmation (fenêtre/voix/chat) ; `ask` et le web
+- `email_send` demande une confirmation (voix ou CLI `chat`) ; `ask` et le web
   refusent l'envoi.
 - La fenêtre desktop demande une confirmation modale pour les actions
   destructives ; l'interface web et `ask` les annulent.
@@ -302,10 +318,11 @@ Structure :
 ```
 src/venom/
   agent/       boucle LLM + prompt
-  desktop/     application Qt, HUD QPainter, chat, réglages, worker vocal
+  desktop/     application Qt, HUD QPainter, feuille de route, réglages, worker vocal
   llm/         Ollama, API OpenAI-compatible, presets et clés
   tools/       registre + outils système/fichiers/web/e-mail/HA/agenda
   voice/       audio, STT, TTS, mot de réveil, intentions, boucle
+  roadmap.py   modèle de la feuille de route (YAML)
   events.py    bus d'événements thread-safe vers le HUD web optionnel
   memory/      SQLite + FTS5
   server/      FastAPI, WebSocket /api/events, HUD canvas optionnel
@@ -322,6 +339,8 @@ un fournisseur LLM : implémente `chat()` et retourne `LLMResponse` /
 
 - [x] Mot de réveil « Hey Venom » local (Vosk) + HUD circulaire réactif.
 - [x] Application desktop Qt native, tray, autostart, veille/quitter vocal.
+- [x] Conversation continue après le réveil, sans répéter « Hey Venom ».
+- [x] Interface 100 % vocale et feuille de route rechargée à chaud.
 - [x] Modèle local Ollama ou en ligne (OpenRouter/Groq/OpenAI/custom),
   clés dans le trousseau.
 - [x] Assistant `venom setup` et paquet `.deb` Ubuntu.

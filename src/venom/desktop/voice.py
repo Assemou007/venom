@@ -65,7 +65,7 @@ class VoiceWorker(QThread):
 
         if audio_backend() == "none":
             self.signals.failed.emit(
-                "Aucun micro détecté (arecord ou sounddevice). Le chat texte reste disponible."
+                "Aucun micro détecté (arecord ou sounddevice). Branche un micro puis relance Venom."
             )
             self.signals.state_changed.emit("error", "Micro indisponible")
             return
@@ -90,6 +90,18 @@ class VoiceWorker(QThread):
             tts = None
 
         stt = WhisperSTT(self.cfg.stt)
+        threading.Thread(
+            target=stt.preload,
+            name="venom-stt-preload",
+            daemon=True,
+        ).start()
+        if tts is not None:
+            threading.Thread(
+                target=self._preload_tts,
+                args=(tts,),
+                name="venom-tts-preload",
+                daemon=True,
+            ).start()
         loop = VoiceLoop(
             self.cfg,
             self.agent,
@@ -111,6 +123,13 @@ class VoiceWorker(QThread):
             self.signals.state_changed.emit("error", str(exc))
         finally:
             self._loop = None
+
+    @staticmethod
+    def _preload_tts(tts) -> None:
+        try:
+            tts.preload()
+        except Exception as exc:  # noqa: BLE001 - la voix reste optionnelle
+            logger.warning("Préchargement de Piper impossible : %s", exc)
 
     # ------------------------------------------------------------- confirmation
 

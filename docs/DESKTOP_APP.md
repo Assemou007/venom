@@ -1,8 +1,9 @@
 # Application desktop Venom
 
 Venom n'est plus un serveur web à lancer à la main : c'est une **application
-Qt native** installable, avec un mot de réveil qui ouvre la fenêtre et un HUD
-circulaire dessiné en `QPainter`.
+Qt native** installable, avec un mot de réveil qui ouvre la fenêtre, une
+conversation vocale continue et un HUD circulaire dessiné en `QPainter`.
+L'interface desktop est **100 % vocale** : plus de chat ni de saisie texte.
 
 ## Décisions
 
@@ -10,11 +11,16 @@ circulaire dessiné en `QPainter`.
 - **Un seul processus** : fenêtre, agent, mémoire, voix et tray.
 - **Cycle veille/quitter** :
   - « Hey Venom » → carillon, fenêtre, écoute ;
-  - « au revoir », « bonne nuit », « tu peux partir » → réponse, fenêtre
+  - après chaque réponse → Venom réécoute sans redemander le mot de réveil ;
+  - « au revoir », « mets-toi en veille », « bonne nuit » → réponse, fenêtre
     masquée, Venom continue d'écouter ;
   - « quitte Venom », « arrête-toi », « ferme Venom » → réponse puis arrêt ;
+  - une nouvelle prise de parole réaffiche la fenêtre si elle était masquée ;
   - fermeture/Échap → masqué dans la zone de notification ;
   - menu du tray → afficher, parler, régler, redémarrer, quitter.
+- **Feuille de route** : panneau droit alimenté par
+  `~/.config/venom/roadmap.yaml`, statuts Fait / En cours / À faire,
+  rechargement automatique.
 - **Modèle** : Ollama local ou API compatible OpenAI (OpenRouter, Groq,
   OpenAI, vLLM/custom). Whisper, Vosk et Piper restent locaux ; le cloud ne
   reçoit que le texte du LLM et les résultats d'outils.
@@ -28,9 +34,9 @@ circulaire dessiné en `QPainter`.
 QApplication
 ├── VenomWindow
 │   ├── HudWidget (QPainter : anneaux, waveform, particules)
-│   ├── ChatService → Agent (thread de chat)
+│   ├── RoadmapPanel → roadmap.yaml (rechargement à chaud)
 │   ├── SettingsDialog (fournisseur, modèle, clé, voix, autostart)
-│   └── ConfirmationBroker (QMessageBox depuis un thread)
+│   └── Confirmation QMessageBox (via VoiceWorker)
 ├── VoiceWorker (QThread)
 │   └── VoiceLoop (Vosk → Whisper → Agent → Piper)
 ├── Tray + autostart + instance unique (QLocalServer)
@@ -38,16 +44,19 @@ QApplication
 ```
 
 - `desktop/app.py` : QApplication, instance unique, tray, câblage, arrêt.
-- `desktop/window.py` : fenêtre, chat, états, raccourcis.
+- `desktop/window.py` : fenêtre, HUD, feuille de route, états, raccourcis.
 - `desktop/hud.py` : animation 20 fps en veille / 30 fps actifs, couche
   statique en cache, niveau/tonalité, états.
-- `desktop/voice.py` : `VoiceWorker`, signaux Qt, confirmation, arrêt.
-- `desktop/services.py` : `LockedAgent`, `ChatService`,
-  `ConfirmationBroker`.
+- `desktop/roadmap.py` : panneau Qt de la feuille de route.
+- `desktop/voice.py` : `VoiceWorker`, signaux Qt, confirmation, préchargement
+  Whisper/Piper, arrêt.
+- `desktop/services.py` : `LockedAgent` (un seul tour à la fois).
 - `desktop/settings.py` : réglages et écriture de la config.
+- `roadmap.py` : lecture/écriture YAML et feuille de route par défaut.
 - `voice/intents.py` : phrases de session strictes (pas de faux positif sur
   une question du type « comment quitter Venom ? »).
-- `voice/loop.py` : intentions, push-to-talk, arrêt coopératif.
+- `voice/loop.py` : conversation continue, intentions, push-to-talk, arrêt
+  coopératif.
 
 Le worker vocal publie des signaux Qt ; le HUD ne reçoit que des nombres et du
 texte. Aucun audio brut ne quitte le processus.
@@ -58,7 +67,7 @@ texte. Aucun audio brut ne quitte le processus.
 
 ```bash
 ./packaging/build_deb.sh
-sudo apt install ./dist/venom-assistant_0.2.1_amd64.deb
+sudo apt install ./dist/venom-assistant_0.3.0_amd64.deb
 venom setup
 ```
 
@@ -82,7 +91,7 @@ Assistant terminal unique, rejouable :
 1. nom et prénom ;
 2. Ollama local ou fournisseur en ligne (preset + URL + modèle listé) ;
 3. clé API masquée → trousseau, avec repli `*_API_KEY` dans l'environnement ;
-4. Whisper `tiny/base/small/medium`, Piper on/off, Vosk on/off ;
+4. Whisper `base-fr/tiny/base/small/medium`, Piper on/off, Vosk on/off ;
 5. téléchargement du modèle Vosk et de la voix Piper ;
 6. autostart `~/.config/autostart/venom.desktop` ;
 7. sauvegarde atomique de `~/.config/venom/config.yaml` en mode `600`.
@@ -95,12 +104,14 @@ conservées lors d'une reconfiguration.
 - Qt natif, pas de Chromium : le HUD reste fluide sur 4 cœurs. Son timer
   d'animation (20 fps en veille, 30 fps actifs) est arrêté quand la fenêtre
   est masquée, et le glow/les anneaux sont cachés dans un pixmap.
-- Whisper est chargé au premier tour vocal ; Vosk au démarrage du worker.
-- Piper est chargé en Python à la première synthèse, puis réutilisé.
+- Whisper (`base-fr` par défaut, modèle français) et Piper sont préchargés en
+  arrière-plan au démarrage du worker vocal ; Vosk est chargé au démarrage.
+- Piper synthétise la réponse phrase par phrase pour commencer à parler plus
+  tôt.
 - Le worker vocal démarre après la construction de la fenêtre ; l'interface
   reste utilisable pendant le chargement.
-- L'agent partagé est sérialisé : voix et chat ne lancent pas deux générations
-  simultanées sur ce CPU.
+- L'agent est sérialisé par `LockedAgent` : la voix ne lance pas deux
+  générations simultanées sur ce CPU.
 
 ## Tests
 
@@ -109,8 +120,10 @@ uv sync --extra dev --extra desktop --extra voice --extra wake
 uv run pytest
 ```
 
-- `tests/test_desktop.py` : rendu HUD, fenêtre, signaux (offscreen).
-- `tests/test_voice_loop.py` : intentions, appels agent/TTS sans micro.
+- `tests/test_desktop.py` : rendu HUD, fenêtre, feuille de route (offscreen).
+- `tests/test_voice_loop.py` : conversation continue, appels agent/TTS sans micro.
+- `tests/test_roadmap.py` : lecture/écriture YAML et statuts.
+- `tests/test_stt.py` : alias Whisper et découpage TTS.
 - `tests/test_wake.py` : normalisation Vosk, variantes du réveil, locale numérique.
 - `tests/test_intents.py` : phrases de session.
 - `tests/test_llm_catalog.py` : presets, listes de modèles, clé keyring, repli sans outils.

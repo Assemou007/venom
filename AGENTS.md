@@ -27,10 +27,12 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 - `llm.think: false` est volontaire : le raisonnement interne ralentit fortement le CPU. `Tool.schema()` retire les descriptions de paramètres : garder des noms explicites (`path`, `query`, `url`…).
 - En ligne, seul le LLM (texte + résultats d'outils) sort de la machine ; Whisper, Vosk et Piper restent locaux.
 - Audio : `sounddevice` si disponible, sinon ALSA `arecord`/`aplay` ; le fallback doit rester fonctionnel. Un seul processus tient le micro ; pas de barge-in (Venom n'écoute pas pendant qu'il parle).
+- STT par défaut : `base-fr` (alias de `PhoenixR49/faster-whisper-base-french-cased-int8`), 4 threads, préchargé au démarrage du worker. `INITIAL_PROMPT` et le VAD doux (`500`/`200` ms) évitent « Mets-toi en veille » → « Mais toi en veille » ; conserver les variantes ASR dans `HIDE_PHRASES` et tester sur un WAV Piper 16 kHz.
+- TTS : Piper préchargé, réponse découpée phrase par phrase (`split_sentences`) pour réduire la latence perçue.
 - Réveil : Vosk avec grammaire fermée (`voice/wake.py`) ; sans elle « Hey Venom » devient « avenant ». Modèle hors dépôt dans `~/.local/share/venom/models/vosk-model-small-fr-0.22`. Ne pas remplacer par une reconnaissance libre.
 - Vosk formate ses flottants avec `LC_NUMERIC`. Qt impose la locale de la session (souvent `fr_FR`) : Vosk écrit alors `0,985` et `json.loads` casse la boucle. Garder `force_c_numeric_locale()` dans `_recognizer()` ; `_parse_result()` sert de filet.
 - Groq expose `supported_features` (`tools`) dans `/models` : `venom setup` écarte les modèles sans outils et privilégie `openai/gpt-oss-20b`. `allam-2-7b` ne gère pas le tool calling. Le LLM retente sans outils si le fournisseur répond « tool calling is not supported ».
-- Intentions de session strictes (`voice/intents.py`) : « au revoir » masque et reste en veille ; « quitte Venom » arrête. Ne pas relâcher en correspondance partielle, sinon « comment quitter Venom ? » éteint tout.
+- Intentions de session strictes (`voice/intents.py`) : après le réveil, la conversation reste ouverte sans répéter « Hey Venom » ; « au revoir » ou « mets-toi en veille » masque et remet en veille ; « quitte Venom » arrête. Ne pas relâcher en correspondance partielle, sinon « comment quitter Venom ? » éteint tout.
 - Clés API : variable d'environnement du fournisseur d'abord (`VENOM_LLM_API_KEY`, `OPENROUTER_API_KEY`…), puis trousseau `keyring` ; jamais dans le YAML. Le backend keyring peut être absent : prévoir le repli env.
 
 ## Desktop et paquet
@@ -45,7 +47,7 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 ## Architecture
 
 - Entrées : `src/venom/desktop/app.py` (Qt), `src/venom/cli.py` (Typer), `src/venom/server/app.py` (FastAPI optionnel), `src/venom/voice/loop.py` (voix terminal). `runtime.py` assemble `MemoryStore` + LLM + `ToolRegistry` + `Agent`.
-- L'app desktop partage l'agent derrière `LockedAgent` ; `VoiceWorker` (QThread) et `ChatService` sérialisent les générations et partagent l'historique de session `desktop`.
+- L'app desktop partage l'agent derrière `LockedAgent` ; seul `VoiceWorker` (QThread) appelle l'agent, avec l'historique de session `desktop`. L'interface est vocale uniquement.
 - `Agent.run()` : contexte du tour + message utilisateur en mémoire → prompt système stable + primer + historique → `LLM.chat()` → outils en boucle (`llm.max_tool_rounds`), résultats tronqués à `max_tool_result_chars`.
 - `events.py` : `EventBus` thread-safe pour le HUD web `/api/events` ; le serveur diffuse via `call_soon_threadsafe`, le desktop passe par des signaux Qt. Ne jamais toucher un widget hors du thread GUI.
 - `tools/__init__.py` enregistre selon la config : web, Home Assistant, e-mail, agenda. Ajouter un outil = fonction + schéma JSON + enregistrement ; tout nouvel outil destructif doit poser `requires_confirmation=True`.
@@ -63,5 +65,5 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 
 ## Périmètre
 
-- Fait : desktop Qt (tray, autostart, réglages, setup), chat, voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
+- Fait : desktop Qt (tray, autostart, réglages, setup, feuille de route, conversation continue), voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
 - Pas encore : streaming/barge-in, pièces jointes e-mail, CalDAV en écriture, satellites ESP32. Détails : `docs/DESKTOP_APP.md`, `docs/WAKE_WORD.md`, `SECURITY.md`.

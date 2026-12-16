@@ -873,16 +873,19 @@ def setup(
 
     voice_enabled = confirm("\nActiver la voix (réveil, Whisper, Piper) ?", True)
     if voice_enabled:
-        stt_choices = ["tiny", "base", "small", "medium"]
-        default_stt = cfg.stt.model if cfg.stt.model in stt_choices else "base"
+        stt_choices = ["base-fr", "tiny", "base", "small", "medium"]
+        default_stt = cfg.stt.model if cfg.stt.model else "base-fr"
         if not defaults:
             console.print(
-                "Transcription : [cyan]tiny[/] (rapide), [cyan]base[/] (équilibré), "
+                "Transcription : [cyan]base-fr[/] (français, rapide), "
+                "[cyan]tiny[/] (très rapide), [cyan]base[/] (générique), "
                 "[cyan]small[/] (précis, plus lent), [cyan]medium[/] (lourd)."
             )
-        cfg.stt.model = ask("Modèle Whisper", default_stt)
+        cfg.stt.model = ask("Modèle Whisper", default_stt).strip() or default_stt
         if cfg.stt.model not in stt_choices:
-            cfg.stt.model = default_stt
+            console.print(
+                f"[dim]Modèle personnalisé conservé : {cfg.stt.model}[/dim]"
+            )
 
         use_tts = confirm("Faire parler Venom avec Piper ?", True)
         cfg.tts.engine = "piper" if use_tts else "none"

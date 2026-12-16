@@ -90,7 +90,7 @@ def build_stylesheet() -> str:
         border: 1px solid #122736;
         border-radius: 18px;
     }
-    #ChatPanel {
+    #RoadmapPanel {
         background: #070d14;
         border: 1px solid #122736;
         border-radius: 18px;
@@ -196,7 +196,7 @@ def build_stylesheet() -> str:
         border: none;
         background: transparent;
     }
-    QScrollArea > QWidget > QWidget, QWidget#ChatCanvas {
+    QScrollArea > QWidget > QWidget, QWidget#RoadmapCanvas {
         background: transparent;
     }
     QScrollBar:vertical {
@@ -212,47 +212,60 @@ def build_stylesheet() -> str:
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
         height: 0;
     }
-    #BubbleUser {
-        background: #0d2a38;
-        border: 1px solid #1a5067;
-        border-radius: 13px;
-    }
-    #BubbleUser QLabel {
-        color: #dcf8ff;
-        font-size: 13px;
-    }
-    #BubbleBot {
-        background: #0b131c;
-        border: 1px solid #172c3a;
-        border-radius: 13px;
-    }
-    #BubbleBot QLabel {
-        color: #bfd8e4;
-        font-size: 13px;
-    }
-    #BubbleRole {
-        color: #4f879c;
-        font-size: 8px;
-        font-weight: 700;
-        letter-spacing: 2px;
-    }
-    #ChatHeader {
+    #RoadmapHeader {
         color: #78aec1;
         font-size: 10px;
         font-weight: 700;
         letter-spacing: 3px;
     }
-    QTextEdit#Input {
-        background: #0a1620;
-        border: 1px solid #17384a;
+    #RoadmapItem {
+        background: #0a131c;
+        border: 1px solid #142c3a;
         border-radius: 11px;
-        padding: 10px;
-        color: #e5f8ff;
-        font-size: 13px;
-        selection-background-color: #1f6077;
     }
-    QTextEdit#Input:focus {
-        border-color: #2d8aa8;
+    #RoadmapLabel {
+        color: #d9edf7;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    #RoadmapDetail {
+        color: #5f8799;
+        font-size: 10px;
+    }
+    #RoadmapBadgeDone {
+        color: #8ff0c2;
+        background: #0d2b24;
+        border: 1px solid #1e6b52;
+        border-radius: 7px;
+        padding: 3px 2px;
+        font-size: 8px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
+    #RoadmapBadgeDoing {
+        color: #ffd98f;
+        background: #2b230d;
+        border: 1px solid #6b551e;
+        border-radius: 7px;
+        padding: 3px 2px;
+        font-size: 8px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
+    #RoadmapBadgeTodo {
+        color: #7fa7b9;
+        background: #0b1a23;
+        border: 1px solid #1b3b4c;
+        border-radius: 7px;
+        padding: 3px 2px;
+        font-size: 8px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
+    #LastExchange {
+        color: #7fa9bb;
+        font-size: 11px;
+        padding: 2px 4px;
     }
     #Hint {
         color: #3d5d6c;

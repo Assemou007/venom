@@ -31,7 +31,7 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 | `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
 | `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, intentions, mesures audio |
-| `desktop/` | Application Qt : fenêtre, HUD QPainter, chat, réglages, worker vocal, tray |
+| `desktop/` | Application Qt : fenêtre, HUD QPainter, feuille de route, réglages, worker vocal, tray |
 | `events.py` | Bus thread-safe : états et niveaux audio vers le HUD web optionnel |
 | `server/` | FastAPI optionnel, `/api/chat`, WebSocket `/api/events`, HUD canvas |
 | `cli.py` | Commandes Typer/Rich, dont `venom setup` |
@@ -46,14 +46,16 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 3. `WhisperSTT.transcribe()` transcrit en français (modèle local).
 4. `Agent.run()` ajoute le message utilisateur à la mémoire (préfixé par la
    date, l'heure et les souvenirs), puis boucle LLM/outils.
-5. La réponse est stockée, affichée, puis synthétisée par Piper (en Python)
-   et jouée.
-6. Les phrases de session complètes (« au revoir », « quitte Venom ») sont
-   interceptées avant l'agent par `voice/intents.py` et émettent une action
-   vers la fenêtre.
+5. La réponse est stockée, affichée, puis synthétisée par Piper phrase par
+   phrase (en Python) et jouée.
+6. La boucle réécoute immédiatement, sans redemander le mot de réveil. Les
+   phrases de session complètes (« au revoir », « mets-toi en veille »,
+   « quitte Venom ») sont interceptées avant l'agent par `voice/intents.py`
+   et émettent une action vers la fenêtre.
 
-Le premier chargement de Whisper et du LLM est lent (téléchargement/chargement
-en RAM) ; `llm.keep_alive` garde ensuite le modèle chaud.
+Whisper et Piper sont préchargés en arrière-plan au démarrage du worker. Le
+premier chargement du LLM reste lent (téléchargement/chargement en RAM) ;
+`llm.keep_alive` garde ensuite le modèle chaud.
 
 ## Application desktop
 
@@ -64,12 +66,14 @@ Le chemin par défaut est `venom-app` (Qt/PySide6) :
   `answer_ready`, `action_requested`, `confirm_requested`).
 - `HudWidget.paintEvent()` redessine le cercle à partir de l'état, du niveau
   et de la tonalité lissés ; aucun WebSocket n'est nécessaire.
-- `ChatService` et `LockedAgent` partagent le même agent et la même mémoire
-  que la voix, avec un verrou pour éviter deux générations simultanées.
-- `ConfirmationBroker` bloque le thread appelant et affiche une boîte modale
-  dans le thread graphique pour les outils destructifs.
-- `VoiceLoop` accepte un `confirm_callback`, un `action_callback`, le mode
-  non-terminal et un `session` commun (`desktop`) pour le chat et la voix.
+- `RoadmapPanel` lit `~/.config/venom/roadmap.yaml` et se recharge quand le
+  fichier change ; l'interface desktop est vocale uniquement.
+- `LockedAgent` sérialise les générations pour éviter deux tours simultanés.
+- `VoiceWorker` gère la confirmation modale dans le thread graphique pour les
+  outils destructifs, puis débloque la boucle vocale.
+- `VoiceLoop` accepte un `confirm_callback`, un `action_callback` et un mode
+  non-terminal. Après le réveil, il reste en conversation jusqu'à
+  « au revoir » ou « mets-toi en veille ».
 - L'instance unique passe par `QLocalServer` : relancer `venom-app` réaffiche
   la fenêtre existante.
 

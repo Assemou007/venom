@@ -54,11 +54,11 @@ class LLMConfig:
 
 @dataclass
 class STTConfig:
-    model: str = "base"
+    model: str = "base-fr"
     language: str = "fr"
     device: str = "cpu"
     compute_type: str = "int8"
-    cpu_threads: int = 0
+    cpu_threads: int = 4
 
 
 @dataclass
@@ -73,7 +73,7 @@ class TTSConfig:
 class VoiceConfig:
     sample_rate: int = 16000
     block_ms: int = 30
-    silence_ms: int = 900
+    silence_ms: int = 800
     max_record_s: float = 20.0
     start_timeout_s: float = 8.0
     wake_engine: str = "vosk"

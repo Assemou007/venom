@@ -15,7 +15,6 @@ except ImportError as exc:  # bibliothèques Qt système absentes
 
 from venom.config import Config  # noqa: E402
 from venom.desktop.hud import HudWidget  # noqa: E402
-from venom.desktop.services import ChatService, ConfirmationBroker  # noqa: E402
 from venom.desktop.settings import SettingsDialog  # noqa: E402
 from venom.desktop.theme import venom_icon  # noqa: E402
 from venom.desktop.window import VenomWindow  # noqa: E402
@@ -25,21 +24,6 @@ from venom.desktop.window import VenomWindow  # noqa: E402
 def qapp():
     app = QApplication.instance() or QApplication([])
     yield app
-
-
-class StubAgent:
-    class Store:
-        def history(self, session, limit=20):
-            return []
-
-        def clear_session(self, session):
-            return 0
-
-    def __init__(self):
-        self.store = self.Store()
-
-    def run(self, *args, **kwargs):
-        return "Bonjour."
 
 
 def test_hud_can_render_states(qapp):
@@ -53,29 +37,69 @@ def test_hud_can_render_states(qapp):
     assert hud.state() == "error"
 
 
-def test_window_and_chat(qapp):
+def test_window_and_roadmap(qapp, tmp_path):
     cfg = Config()
-    agent = StubAgent()
-    broker = ConfirmationBroker()
-    chat = ChatService(agent, broker)
-    window = VenomWindow(cfg, chat, can_hide=False)
-    window.add_user_message("Bonjour")
-    window.add_bot_message("Salut.")
+    window = VenomWindow(
+        cfg,
+        can_hide=False,
+        roadmap_path=tmp_path / "roadmap.yaml",
+    )
+    window.show_transcript("Bonjour")
+    assert "Bonjour" in window.exchange_label.text()
+    window.show_answer("Salut.")
+    window.add_notice("Message de test")
     window.set_state("speaking", "Parle…")
     window.set_audio(0.4, 0.5)
     assert window.windowTitle().startswith("Venom")
     assert window.hud.state() == "speaking"
+    assert "Salut" in window.exchange_label.text()
+    assert window.notice_label.text() == "Message de test"
+    assert window.roadmap.items
     assert not venom_icon(64).isNull()
     window.close()
 
 
-def test_confirmation_broker_resolves(qapp):
-    broker = ConfirmationBroker()
-    broker.resolve(True)
-    assert broker._event.is_set()
-    assert broker._answer is True
-    broker.cancel()
-    assert broker._answer is False
+def test_hidden_window_can_be_shown_again(qapp, tmp_path):
+    window = VenomWindow(
+        Config(),
+        can_hide=True,
+        roadmap_path=tmp_path / "roadmap.yaml",
+    )
+    window.show()
+    qapp.processEvents()
+    window.hide_window()
+    assert not window.isVisible()
+    window.show_window()
+    qapp.processEvents()
+    assert window.isVisible()
+    window.prepare_quit()
+
+
+def test_hidden_window_reopens_on_wake_or_transcript_only(qapp, tmp_path):
+    window = VenomWindow(
+        Config(),
+        can_hide=True,
+        roadmap_path=tmp_path / "roadmap.yaml",
+    )
+    window.show()
+    qapp.processEvents()
+    window.hide_window()
+    assert not window.isVisible()
+
+    # La boucle repasse en écoute après chaque réponse : ne pas rouvrir.
+    window.apply_voice_state("listening", "Écoute…")
+    assert not window.isVisible()
+
+    # Une transcription signifie que l'utilisateur a réellement parlé.
+    window.apply_voice_state("transcribing", "Transcription…")
+    qapp.processEvents()
+    assert window.isVisible()
+
+    window.hide_window()
+    window.apply_voice_state("wake", "Mot de réveil détecté")
+    qapp.processEvents()
+    assert window.isVisible()
+    window.prepare_quit()
 
 
 def test_settings_provider_defaults(qapp, monkeypatch):

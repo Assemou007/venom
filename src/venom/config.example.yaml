@@ -20,11 +20,11 @@ llm:
   timeout_s: 180
 
 stt:
-  model: base           # tiny | base | small | medium (base = bon compromis CPU)
+  model: base-fr        # base-fr (français, rapide) | tiny | base | small | medium
   language: fr
   device: cpu
   compute_type: int8
-  cpu_threads: 0        # 0 = auto
+  cpu_threads: 4        # 4 threads CPU, 0 = auto
 
 tts:
   engine: piper         # piper | none
@@ -35,7 +35,7 @@ tts:
 voice:
   sample_rate: 16000
   block_ms: 30
-  silence_ms: 900
+  silence_ms: 800
   max_record_s: 20
   start_timeout_s: 8
   wake_engine: vosk      # vosk | openwakeword | off

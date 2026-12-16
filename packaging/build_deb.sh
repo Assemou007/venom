@@ -63,8 +63,8 @@ Homepage: https://github.com/Assemou007/venom
 Depends: libc6, libstdc++6, libgcc-s1, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3, libfontconfig1, libfreetype6, libglib2.0-0, libx11-6, libx11-xcb1, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libasound2t64 | libasound2, libportaudio2, alsa-utils, ca-certificates
 Recommends: pipewire-bin | pulseaudio-utils, fonts-dejavu-core, xdg-utils
 Description: Venom — assistant personnel vocal local-first
- Assistant vocal et texte en français, mot de réveil « Hey Venom »,
- interface circulaire native Qt, mémoire SQLite et outils système.
+ Assistant vocal en français, mot de réveil « Hey Venom », conversation
+ continue, interface circulaire native Qt et feuille de route.
  Le modèle peut être local (Ollama) ou en ligne ; la voix reste locale.
 EOF
 
@@ -76,7 +76,9 @@ venom-assistant (${VERSION}) stable; urgency=medium
   * Application desktop Qt native : fenêtre, HUD, tray, autostart.
   * Assistant de configuration « venom setup » et clés API au trousseau.
   * Fournisseur LLM local Ollama ou en ligne compatible OpenAI.
-  * Cycle vocal veille/quitter et synthèse Piper en Python.
+  * Conversation continue après le réveil, veille sur « mets-toi en veille ».
+  * Interface 100 % vocale, feuille de route rechargée à chaud.
+  * Whisper base-fr et Piper préchargés, synthèse phrase par phrase.
   * Réveil Vosk : locale numérique C (JSON Vosk sous Qt en français).
   * Groq : modèle gpt-oss-20b par défaut et repli sans outils.
 

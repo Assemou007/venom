@@ -162,19 +162,29 @@ class VoiceLoop:
                     else:
                         self._wait_for_listen()
 
-                self._check_stop()
-                print("Écoute…")
-                self._state("listening", "Écoute…")
-                audio = record_until_silence(self.cfg.voice, on_frame=self._on_frame)
-                if len(audio) == 0:
-                    print("Je n'ai rien entendu.")
-                    self._state("idle", "Je n'ai rien entendu")
-                    if once:
+                # Une fois réveillé, on reste en conversation : plus besoin de
+                # redire « Hey Venom » entre deux réponses. La boucle ne sort
+                # que sur « au revoir », « mets-toi en veille » ou « quitte ».
+                while not self._stop.is_set():
+                    self._check_stop()
+                    print("Écoute…")
+                    self._state("listening", "Écoute…")
+                    audio = record_until_silence(
+                        self.cfg.voice, on_frame=self._on_frame
+                    )
+                    if len(audio) == 0:
+                        print("Je n'ai rien entendu.")
+                        if once:
+                            return
+                        self._state("listening", "Je vous écoute")
+                        continue
+                    intent = self._handle_audio(audio)
+                    if once or self._stop.is_set():
                         return
-                    continue
-                self._handle_audio(audio)
-                if once or self._stop.is_set():
-                    return
+                    if intent in SESSION_ACTIONS:
+                        break
+                    # Laisse retomber l'écho de la synthèse avant de réécouter.
+                    self._stop.wait(0.2)
             except VoiceLoopStopped:
                 print("\nÀ bientôt.")
                 self._state("idle", "")
@@ -226,13 +236,13 @@ class VoiceLoop:
         self._state("speaking", state_detail)
         self.tts.speak(text, on_frame=self._on_frame)
 
-    def _handle_audio(self, audio) -> None:
+    def _handle_audio(self, audio) -> str | None:
         self._state("transcribing", "Transcription…")
         text = self.stt.transcribe(audio)
         if not text:
             print("Je n'ai pas compris.")
             self._state("idle", "Je n'ai pas compris")
-            return
+            return None
         print(f"Vous : {text}")
         if self.events is not None:
             self.events.transcript(text)
@@ -253,7 +263,7 @@ class VoiceLoop:
                 if intent == "quit":
                     self.stop()
             self._state("idle", self._idle_detail())
-            return
+            return intent
 
         self._state("thinking", "Réflexion…")
         answer = self.agent.run(
@@ -267,3 +277,4 @@ class VoiceLoop:
             self.events.answer(answer)
         self._speak(answer, "Parle…")
         self._state("idle", self._idle_detail())
+        return None
