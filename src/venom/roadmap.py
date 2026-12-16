@@ -59,9 +59,10 @@ DEFAULT_ROADMAP: tuple[RoadmapItem, ...] = (
     ),
     RoadmapItem(
         "Outils fichiers et applications",
-        "todo",
-        "Lister, lire, écrire, ouvrir un dossier ou lancer une application avec "
-        "confirmation ; durcir les outils existants et les exposer à la voix.",
+        "done",
+        "Recherche par nom, dossiers XDG (« mes documents »), ouverture de "
+        "fichiers et lancement d'applications .desktop sans shell ; exécutables "
+        "et scripts refusés.",
     ),
     RoadmapItem(
         "Streaming LLM et TTS",
@@ -70,9 +71,10 @@ DEFAULT_ROADMAP: tuple[RoadmapItem, ...] = (
     ),
     RoadmapItem(
         "Clés API et abonnements",
-        "todo",
-        "Choisir son fournisseur dans l'app ; OAuth ChatGPT/Claude à étudier "
-        "(pas d'API officielle).",
+        "done",
+        "Fournisseur, modèle et clé dans les Réglages ; ChatGPT Plus et Claude "
+        "Pro ne donnent pas d'API, Claude passe par OpenRouter. Guide dans "
+        "docs/LLM_PROVIDERS.md.",
     ),
 )
 

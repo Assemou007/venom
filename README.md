@@ -31,17 +31,19 @@ MVP fonctionnel, pas encore un assistant omniscient.
 - **Boucle d'outils** : le modèle peut appeler des fonctions et vérifier leurs
   résultats avant de répondre.
 - **Mémoire durable** : faits et préférences dans SQLite, recherche FTS5.
-- **Outils système** : heure, état machine, shell en lecture seule, ouverture
-  d'applications, volume, notifications, capture d'écran.
-- **Fichiers** : lecture, écriture (avec confirmation), recherche, limités au
-  workspace configuré.
+- **Outils système** : heure, état machine, shell en lecture seule, volume,
+  notifications, capture d'écran.
+- **Fichiers et applications** : recherche par nom, lecture, écriture (avec
+  confirmation), ouverture de dossiers XDG (« mes documents »,
+  « téléchargements ») et lancement d'applications `.desktop` sans shell.
 - **Web** : lecture d'une page précise, recherche via SearXNG ou Wikipédia.
 - **E-mail** : lecture/recherche IMAP et envoi SMTP avec confirmation.
 - **Home Assistant** : lecture d'état et appel de services.
 - **Agenda** : lecture d'un export ICS local, distant ou CalDAV.
 - **Fournisseur LLM interchangeable** : Ollama local ou toute API
   OpenAI-compatible (OpenRouter, Groq, OpenAI, vLLM…). Les clés API vivent
-  dans le trousseau système, jamais dans le YAML.
+  dans le trousseau système, jamais dans le YAML. Détails et différence avec
+  ChatGPT Plus / Claude Pro : [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
 - **Interface web locale optionnelle** pour le développement.
 
 Pas encore là : streaming audio barge-in, pièces jointes e-mail, satellites
@@ -81,7 +83,7 @@ Le paquet embarque Python, Qt, Whisper, Vosk et Piper : rien à installer à la
 main, hormis les bibliothèques audio système.
 
 ```bash
-sudo apt install ./venom-assistant_0.3.0_amd64.deb
+sudo apt install ./venom-assistant_0.4.0_amd64.deb
 venom setup          # modèle, clé éventuelle, voix, réveil, autostart
 ```
 
@@ -213,6 +215,12 @@ résultats d'outils quittent la machine ; Whisper, Vosk et Piper restent
 locaux. Les quotas gratuits ont des limites : pour un usage intensif, Ollama
 local reste le plus prévisible.
 
+**ChatGPT Plus et Claude Pro ne fournissent pas de clé API.** Ce sont des
+abonnements aux interfaces web, facturés séparément de l'API. Pour Claude dans
+Venom, utilise OpenRouter ; pour GPT, une clé API OpenAI ou OpenRouter. Les
+jetons OAuth de session ne sont pas une API et ne sont pas pris en charge.
+Guide complet : [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
+
 ## Voix
 
 - **STT** : [faster-whisper](https://github.com/SYSTRAN/faster-whisper), modèle
@@ -287,7 +295,10 @@ Le modèle ne reçoit que les outils déclarés dans le registre. Points importa
 - `run_shell` n'utilise **pas** de shell et n'accepte que les binaires de
   l'allowlist (lecture seule par défaut).
 - Les outils fichiers sont confinés au `workspace` ; toute tentative de sortie
-  (`../`) est refusée.
+  (`../`) est refusée, y compris via un alias XDG.
+- `open_target` ouvre les URL http(s), dossiers et fichiers, ou lance une
+  application par son nom. Il refuse les fichiers exécutables, les scripts et
+  les `.desktop`, et ne passe jamais par un shell.
 - `write_file` demande une confirmation (dans la fenêtre ou en CLI) et crée un
   `.bak`.
 - `email_send` demande une confirmation (voix ou CLI `chat`) ; `ask` et le web

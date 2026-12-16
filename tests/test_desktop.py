@@ -111,4 +111,5 @@ def test_settings_provider_defaults(qapp, monkeypatch):
     assert dialog.model.currentText() == "openai/gpt-4o-mini"
     assert dialog.base_url.text().startswith("https://openrouter.ai")
     assert "Aucune clé" in dialog.key_state.text()
+    assert dialog.stt_model.currentText() == "base-fr"
     dialog.close()

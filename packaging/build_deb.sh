@@ -65,6 +65,7 @@ Recommends: pipewire-bin | pulseaudio-utils, fonts-dejavu-core, xdg-utils
 Description: Venom — assistant personnel vocal local-first
  Assistant vocal en français, mot de réveil « Hey Venom », conversation
  continue, interface circulaire native Qt et feuille de route.
+ Recherche de fichiers, dossiers XDG et lancement d'applications.
  Le modèle peut être local (Ollama) ou en ligne ; la voix reste locale.
 EOF
 
@@ -79,6 +80,9 @@ venom-assistant (${VERSION}) stable; urgency=medium
   * Conversation continue après le réveil, veille sur « mets-toi en veille ».
   * Interface 100 % vocale, feuille de route rechargée à chaud.
   * Whisper base-fr et Piper préchargés, synthèse phrase par phrase.
+  * Recherche de fichiers par nom, dossiers XDG et lancement d'applications
+    sans shell ; exécutables et scripts refusés à l'ouverture.
+  * Guide clés API : ChatGPT Plus et Claude Pro ne fournissent pas d'API.
   * Réveil Vosk : locale numérique C (JSON Vosk sous Qt en français).
   * Groq : modèle gpt-oss-20b par défaut et repli sans outils.
 

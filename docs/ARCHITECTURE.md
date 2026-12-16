@@ -28,7 +28,7 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 | `secrets.py` | Clés API dans le trousseau système (`keyring`) |
 | `autostart.py` | Entrée XDG d'ouverture de session |
 | `agent/` | Prompt stable, contexte du tour et boucle d'outils |
-| `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, web, e-mail, ICS/CalDAV) |
+| `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, applications, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
 | `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, intentions, mesures audio |
 | `desktop/` | Application Qt : fenêtre, HUD QPainter, feuille de route, réglages, worker vocal, tray |
@@ -172,7 +172,11 @@ lisible ; un historique complet de traces pourra être ajouté plus tard.
 ## Sécurité
 
 - Le shell est exécuté sans shell (`shell=False`) et filtré par allowlist.
-- Les chemins fichiers sont résolus puis vérifiés contre le workspace.
+- Les chemins fichiers sont résolus puis vérifiés contre le workspace, y
+  compris les alias XDG (`mes documents`, `téléchargements`).
+- `open_target` refuse les exécutables, scripts et fichiers `.desktop` ; le
+  lanceur d'applications ne passe pas par un shell et se rabat sur `gio launch`
+  ou un `Exec` nettoyé de ses codes de champ.
 - Le web refuse les IP privées, loopback, link-local et les redirections vers
   ces adresses.
 - Les écritures demandent confirmation en `chat`/voix ; `ask` et le web refusent.

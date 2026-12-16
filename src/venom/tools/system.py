@@ -160,46 +160,6 @@ def build_system_tools(cfg: ToolsConfig) -> list[Tool]:
             chunks.append(f"[code retour {proc.returncode}]")
         return "\n".join(chunks)[:4000] or "Commande exécutée sans sortie."
 
-    def open_target(target: str) -> str:
-        target = target.strip()
-        if not target:
-            return "Cible vide."
-        expanded = Path(target).expanduser()
-        if target.startswith(("http://", "https://")) or expanded.exists():
-            try:
-                subprocess.Popen(
-                    ["xdg-open", str(expanded) if not target.startswith("http") else target],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                return f"Ouvert : {target}"
-            except OSError as exc:
-                return f"Impossible d'ouvrir `{target}` : {exc}"
-        executable = shutil.which(target)
-        if executable:
-            try:
-                subprocess.Popen(
-                    [executable],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                return f"Application lancée : {target}"
-            except OSError as exc:
-                return f"Impossible de lancer `{target}` : {exc}"
-        if shutil.which("gtk-launch"):
-            proc = subprocess.run(
-                ["gtk-launch", target],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if proc.returncode == 0:
-                return f"Application lancée : {target}"
-        return f"Je ne trouve ni fichier, ni URL, ni application nommée `{target}`."
-
     def notify(title: str, message: str) -> str:
         if not shutil.which("notify-send"):
             return "`notify-send` n'est pas installé."
@@ -295,21 +255,6 @@ def build_system_tools(cfg: ToolsConfig) -> list[Tool]:
                 "required": ["command"],
             },
             func=run_shell,
-        ),
-        Tool(
-            name="open_target",
-            description="Ouvre une URL, un fichier ou une application avec xdg-open.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "target": {
-                        "type": "string",
-                        "description": "URL, chemin de fichier ou nom d'application.",
-                    }
-                },
-                "required": ["target"],
-            },
-            func=open_target,
         ),
         Tool(
             name="notify",

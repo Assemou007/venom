@@ -67,7 +67,7 @@ texte. Aucun audio brut ne quitte le processus.
 
 ```bash
 ./packaging/build_deb.sh
-sudo apt install ./dist/venom-assistant_0.3.0_amd64.deb
+sudo apt install ./dist/venom-assistant_0.4.0_amd64.deb
 venom setup
 ```
 

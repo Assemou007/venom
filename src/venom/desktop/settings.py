@@ -115,7 +115,9 @@ class SettingsDialog(QDialog):
 
         hint = QLabel(
             "En ligne, le prompt, les réponses et les résultats d'outils quittent "
-            "la machine. Whisper et Piper restent locaux."
+            "la machine. Whisper et Piper restent locaux. Les abonnements ChatGPT "
+            "Plus et Claude Pro ne fournissent pas de clé API : utilise une clé API "
+            "facturée à l'usage, ou OpenRouter pour accéder à Claude et GPT."
         )
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
@@ -131,12 +133,13 @@ class SettingsDialog(QDialog):
         self.tts_enabled = QCheckBox("Lire les réponses avec Piper")
         form.addRow("Synthèse", self.tts_enabled)
         self.stt_model = QComboBox()
-        self.stt_model.addItems(["tiny", "base", "small", "medium"])
+        self.stt_model.addItems(["base-fr", "tiny", "base", "small", "medium"])
         self.stt_model.setEditable(False)
         form.addRow("Transcription", self.stt_model)
         note = QLabel(
             "Le mot de réveil et la transcription restent locaux. Le micro "
-            "n'est jamais envoyé au fournisseur en ligne."
+            "n'est jamais envoyé au fournisseur en ligne. `base-fr` est le "
+            "meilleur compromis vitesse/précision en français sur ce CPU."
         )
         note.setObjectName("Hint")
         note.setWordWrap(True)

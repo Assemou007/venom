@@ -50,7 +50,7 @@ PRESETS: dict[str, ProviderPreset] = {
         base_url="https://openrouter.ai/api/v1",
         api_key_env="OPENROUTER_API_KEY",
         requires_key=True,
-        hint="Accès à de nombreux modèles avec une seule clé. Le prompt sort de la machine.",
+        hint="Accès à de nombreux modèles (GPT, Claude, Gemini…) avec une seule clé. Le prompt sort de la machine.",
     ),
     "groq": ProviderPreset(
         key="groq",
@@ -72,7 +72,7 @@ PRESETS: dict[str, ProviderPreset] = {
         base_url="https://api.openai.com/v1",
         api_key_env="OPENAI_API_KEY",
         requires_key=True,
-        hint="Modèles GPT. Le prompt sort de la machine.",
+        hint="Modèles GPT. Clé API facturée à l'usage ; ChatGPT Plus ne donne pas de clé API. Le prompt sort de la machine.",
     ),
     "custom": ProviderPreset(
         key="custom",

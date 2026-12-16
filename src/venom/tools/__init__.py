@@ -8,6 +8,7 @@ from venom.tools.base import Tool, ToolRegistry
 from venom.tools.calendar import build_calendar_tools
 from venom.tools.files import build_file_tools
 from venom.tools.home import build_home_tools
+from venom.tools.launcher import build_launcher_tools
 from venom.tools.mail import build_email_tools
 from venom.tools.memory import build_memory_tools
 from venom.tools.system import build_system_tools
@@ -22,6 +23,8 @@ def build_registry(cfg: Config, store: MemoryStore) -> ToolRegistry:
     for tool in build_system_tools(cfg.tools):
         registry.register(tool)
     for tool in build_file_tools(cfg.tools):
+        registry.register(tool)
+    for tool in build_launcher_tools():
         registry.register(tool)
     for tool in build_memory_tools(store):
         registry.register(tool)

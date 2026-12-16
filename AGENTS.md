@@ -51,6 +51,8 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 - `Agent.run()` : contexte du tour + message utilisateur en mémoire → prompt système stable + primer + historique → `LLM.chat()` → outils en boucle (`llm.max_tool_rounds`), résultats tronqués à `max_tool_result_chars`.
 - `events.py` : `EventBus` thread-safe pour le HUD web `/api/events` ; le serveur diffuse via `call_soon_threadsafe`, le desktop passe par des signaux Qt. Ne jamais toucher un widget hors du thread GUI.
 - `tools/__init__.py` enregistre selon la config : web, Home Assistant, e-mail, agenda. Ajouter un outil = fonction + schéma JSON + enregistrement ; tout nouvel outil destructif doit poser `requires_confirmation=True`.
+- `tools/launcher.py` : alias XDG (`mes documents`, `téléchargements`), matching des `.desktop` (Name[fr], synonymes français, `Keywords`), lancement via `gtk-launch`, `gio launch` ou `Exec` nettoyé de ses codes de champ — jamais via shell. `open_target` refuse exécutables, scripts, `.desktop` et schemes non http(s).
+- `tools/files.py` : `find_files` cherche par nom (`rg --files`, repli `os.walk`), ignore `.ssh`, `.config`, `.local`, `.git`, `node_modules`… ; les alias XDG restent confinés au workspace.
 - `server/app.py` et `ask` passent `confirm=lambda _: False` : les outils à confirmation sont annulés. Ne pas contourner.
 
 ## Sécurité — invariants
@@ -65,5 +67,5 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 
 ## Périmètre
 
-- Fait : desktop Qt (tray, autostart, réglages, setup, feuille de route, conversation continue), voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
+- Fait : desktop Qt (tray, autostart, réglages, setup, feuille de route, conversation continue), voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/applications/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
 - Pas encore : streaming/barge-in, pièces jointes e-mail, CalDAV en écriture, satellites ESP32. Détails : `docs/DESKTOP_APP.md`, `docs/WAKE_WORD.md`, `SECURITY.md`.
