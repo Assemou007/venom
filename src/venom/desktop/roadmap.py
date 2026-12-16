@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -19,33 +18,18 @@ from PySide6.QtWidgets import (
 from venom.roadmap import STATUS_LABELS, RoadmapItem, load_roadmap, roadmap_path
 
 
-class RoadmapPanel(QFrame):
+class RoadmapPanel(QWidget):
     """Liste Fait / En cours / À faire, sans redémarrer l'application."""
 
     def __init__(self, path: str | Path | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("RoadmapPanel")
-        self.setMinimumWidth(330)
-        self.setMaximumWidth(500)
         self.path = Path(path).expanduser() if path else roadmap_path()
         self.items: list[RoadmapItem] = []
         self._mtime_ns: int | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(15, 15, 15, 14)
-        layout.setSpacing(10)
-
-        header = QHBoxLayout()
-        title = QLabel("FEUILLE DE ROUTE")
-        title.setObjectName("RoadmapHeader")
-        header.addWidget(title)
-        header.addStretch(1)
-        refresh = QPushButton("↻")
-        refresh.setObjectName("IconButton")
-        refresh.setToolTip("Recharger roadmap.yaml.")
-        refresh.clicked.connect(self.refresh)
-        header.addWidget(refresh)
-        layout.addLayout(header)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

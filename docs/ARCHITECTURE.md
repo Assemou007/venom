@@ -31,7 +31,7 @@ recommence jusqu'à une réponse finale ou `llm.max_tool_rounds`.
 | `tools/` | Registre, schémas JSON, outils concrets (système, fichiers, applications, web, e-mail, ICS/CalDAV) |
 | `memory/` | SQLite, messages par session, faits + FTS5 |
 | `voice/` | Micro, VAD simple, Whisper, Piper, mot de réveil Vosk/openWakeWord, intentions, mesures audio |
-| `desktop/` | Application Qt : fenêtre, HUD QPainter, feuille de route, réglages, worker vocal, tray |
+| `desktop/` | Application Qt : fenêtre, HUD QPainter, README et feuille de route, réglages, worker vocal, tray |
 | `events.py` | Bus thread-safe : états et niveaux audio vers le HUD web optionnel |
 | `server/` | FastAPI optionnel, `/api/chat`, WebSocket `/api/events`, HUD canvas |
 | `cli.py` | Commandes Typer/Rich, dont `venom setup` |
@@ -66,8 +66,10 @@ Le chemin par défaut est `venom-app` (Qt/PySide6) :
   `answer_ready`, `action_requested`, `confirm_requested`).
 - `HudWidget.paintEvent()` redessine le cercle à partir de l'état, du niveau
   et de la tonalité lissés ; aucun WebSocket n'est nécessaire.
-- `RoadmapPanel` lit `~/.config/venom/roadmap.yaml` et se recharge quand le
-  fichier change ; l'interface desktop est vocale uniquement.
+- `SidePanel` (panneau droit) ouvre par défaut le README d'utilisation
+  (`~/.config/venom/README.md`), avec un onglet `RoadmapPanel` qui lit
+  `~/.config/venom/roadmap.yaml` ; les deux se rechargent toutes les 2 s quand
+  le fichier change. L'interface desktop reste vocale uniquement.
 - `LockedAgent` sérialise les générations pour éviter deux tours simultanés.
 - `VoiceWorker` gère la confirmation modale dans le thread graphique pour les
   outils destructifs, puis débloque la boucle vocale.

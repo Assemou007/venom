@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "venom-assistant"
-version = "0.4.0"
+version = "0.5.0"
 description = "Venom — assistant personnel vocal et texte, local-first et open source."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

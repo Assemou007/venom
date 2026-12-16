@@ -1,4 +1,4 @@
-"""Fenêtre native de Venom : HUD à gauche, feuille de route à droite."""
+"""Fenêtre native de Venom : HUD à gauche, README et feuille de route à droite."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from venom.config import Config
 from venom.desktop.hud import HudWidget
-from venom.desktop.roadmap import RoadmapPanel
+from venom.desktop.side import SidePanel
 from venom.desktop.theme import STATE_LABELS, venom_icon
 
 STATE_TITLES = {
@@ -48,6 +48,7 @@ class VenomWindow(QMainWindow):
         can_hide: bool = True,
         voice: bool = True,
         roadmap_path: str | Path | None = None,
+        readme_path: str | Path | None = None,
     ) -> None:
         super().__init__(parent)
         self.cfg = cfg
@@ -72,8 +73,10 @@ class VenomWindow(QMainWindow):
         body = QHBoxLayout()
         body.setSpacing(12)
         body.addWidget(self._build_stage(), 3)
-        self.roadmap = RoadmapPanel(roadmap_path)
-        body.addWidget(self.roadmap, 2)
+        self.side = SidePanel(roadmap_path=roadmap_path, readme_path=readme_path)
+        self.roadmap = self.side.roadmap
+        self.readme = self.side.readme
+        body.addWidget(self.side, 2)
         outer.addLayout(body, 1)
 
         self._notice_timer = QTimer(self)

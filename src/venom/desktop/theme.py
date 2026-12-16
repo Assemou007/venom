@@ -90,7 +90,7 @@ def build_stylesheet() -> str:
         border: 1px solid #122736;
         border-radius: 18px;
     }
-    #RoadmapPanel {
+    #SidePanel {
         background: #070d14;
         border: 1px solid #122736;
         border-radius: 18px;
@@ -196,7 +196,7 @@ def build_stylesheet() -> str:
         border: none;
         background: transparent;
     }
-    QScrollArea > QWidget > QWidget, QWidget#RoadmapCanvas {
+    QScrollArea > QWidget > QWidget, QWidget#RoadmapCanvas, QWidget#ReadmeCanvas {
         background: transparent;
     }
     QScrollBar:vertical {
@@ -212,11 +212,48 @@ def build_stylesheet() -> str:
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
         height: 0;
     }
-    #RoadmapHeader {
+    #SideTab {
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 5px 9px;
+        color: #4e7d91;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 2px;
+    }
+    #SideTab:hover {
+        color: #9fdcf0;
+        border-color: #17303f;
+    }
+    #SideTab:checked {
+        color: #eafcff;
+        background: #0b1c27;
+        border-color: #1b4658;
+    }
+    #ReadmeH1 {
+        color: #eafcff;
+        font-size: 17px;
+        font-weight: 600;
+    }
+    #ReadmeH2 {
+        color: #8fe9ff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 2px;
+    }
+    #ReadmeH3 {
         color: #78aec1;
         font-size: 10px;
         font-weight: 700;
-        letter-spacing: 3px;
+    }
+    #ReadmeText {
+        color: #9fbecd;
+        font-size: 11px;
+    }
+    #ReadmeBullet {
+        color: #c3dce8;
+        font-size: 11px;
     }
     #RoadmapItem {
         background: #0a131c;

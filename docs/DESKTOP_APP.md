@@ -18,9 +18,13 @@ L'interface desktop est **100 % vocale** : plus de chat ni de saisie texte.
   - une nouvelle prise de parole réaffiche la fenêtre si elle était masquée ;
   - fermeture/Échap → masqué dans la zone de notification ;
   - menu du tray → afficher, parler, régler, redémarrer, quitter.
-- **Feuille de route** : panneau droit alimenté par
-  `~/.config/venom/roadmap.yaml`, statuts Fait / En cours / À faire,
-  rechargement automatique.
+- **Panneau droit à onglets** :
+  - **README** par défaut : mode d'emploi concis affiché depuis
+    `~/.config/venom/README.md` (créé au premier lancement, modifiable,
+    rechargé automatiquement toutes les 2 s) ;
+  - **ROADMAP** : feuille de route alimentée par
+    `~/.config/venom/roadmap.yaml`, statuts Fait / En cours / À faire,
+    rechargement automatique.
 - **Modèle** : Ollama local ou API compatible OpenAI (OpenRouter, Groq,
   OpenAI, vLLM/custom). Whisper, Vosk et Piper restent locaux ; le cloud ne
   reçoit que le texte du LLM et les résultats d'outils.
@@ -34,7 +38,9 @@ L'interface desktop est **100 % vocale** : plus de chat ni de saisie texte.
 QApplication
 ├── VenomWindow
 │   ├── HudWidget (QPainter : anneaux, waveform, particules)
-│   ├── RoadmapPanel → roadmap.yaml (rechargement à chaud)
+│   ├── SidePanel
+│   │   ├── ReadmePanel → README.md (onglet par défaut, rechargement à chaud)
+│   │   └── RoadmapPanel → roadmap.yaml (rechargement à chaud)
 │   ├── SettingsDialog (fournisseur, modèle, clé, voix, autostart)
 │   └── Confirmation QMessageBox (via VoiceWorker)
 ├── VoiceWorker (QThread)
@@ -44,15 +50,18 @@ QApplication
 ```
 
 - `desktop/app.py` : QApplication, instance unique, tray, câblage, arrêt.
-- `desktop/window.py` : fenêtre, HUD, feuille de route, états, raccourcis.
+- `desktop/window.py` : fenêtre, HUD, panneau latéral, états, raccourcis.
 - `desktop/hud.py` : animation 20 fps en veille / 30 fps actifs, couche
   statique en cache, niveau/tonalité, états.
+- `desktop/side.py` : panneau droit à onglets README / ROADMAP et bouton ↻.
+- `desktop/readme.py` : rendu Qt du README (titres, puces, `code`).
 - `desktop/roadmap.py` : panneau Qt de la feuille de route.
 - `desktop/voice.py` : `VoiceWorker`, signaux Qt, confirmation, préchargement
   Whisper/Piper, arrêt.
 - `desktop/services.py` : `LockedAgent` (un seul tour à la fois).
 - `desktop/settings.py` : réglages et écriture de la config.
 - `roadmap.py` : lecture/écriture YAML et feuille de route par défaut.
+- `readme.py` : README par défaut, lecture/écriture atomique et découpage en blocs.
 - `voice/intents.py` : phrases de session strictes (pas de faux positif sur
   une question du type « comment quitter Venom ? »).
 - `voice/loop.py` : conversation continue, intentions, push-to-talk, arrêt
@@ -67,7 +76,7 @@ texte. Aucun audio brut ne quitte le processus.
 
 ```bash
 ./packaging/build_deb.sh
-sudo apt install ./dist/venom-assistant_0.4.0_amd64.deb
+sudo apt install ./dist/venom-assistant_0.5.0_amd64.deb
 venom setup
 ```
 
@@ -120,7 +129,8 @@ uv sync --extra dev --extra desktop --extra voice --extra wake
 uv run pytest
 ```
 
-- `tests/test_desktop.py` : rendu HUD, fenêtre, feuille de route (offscreen).
+- `tests/test_desktop.py` : rendu HUD, fenêtre, onglets README/route (offscreen).
+- `tests/test_readme.py` : README par défaut, parsing Markdown, chemin XDG.
 - `tests/test_voice_loop.py` : conversation continue, appels agent/TTS sans micro.
 - `tests/test_roadmap.py` : lecture/écriture YAML et statuts.
 - `tests/test_stt.py` : alias Whisper et découpage TTS.

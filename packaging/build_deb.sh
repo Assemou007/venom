@@ -78,7 +78,8 @@ venom-assistant (${VERSION}) stable; urgency=medium
   * Assistant de configuration « venom setup » et clés API au trousseau.
   * Fournisseur LLM local Ollama ou en ligne compatible OpenAI.
   * Conversation continue après le réveil, veille sur « mets-toi en veille ».
-  * Interface 100 % vocale, feuille de route rechargée à chaud.
+  * Interface 100 % vocale, panneau droit à onglets README modifiable et
+    feuille de route rechargée à chaud.
   * Whisper base-fr et Piper préchargés, synthèse phrase par phrase.
   * Recherche de fichiers par nom, dossiers XDG et lancement d'applications
     sans shell ; exécutables et scripts refusés à l'ouverture.

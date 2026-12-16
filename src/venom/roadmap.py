@@ -76,6 +76,12 @@ DEFAULT_ROADMAP: tuple[RoadmapItem, ...] = (
         "Pro ne donnent pas d'API, Claude passe par OpenRouter. Guide dans "
         "docs/LLM_PROVIDERS.md.",
     ),
+    RoadmapItem(
+        "README dans le panneau droit",
+        "done",
+        "Onglets README et ROADMAP ; mode d'emploi modifiable dans "
+        "~/.config/venom/README.md, rechargé à chaud.",
+    ),
 )
 
 

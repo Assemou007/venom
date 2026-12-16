@@ -40,6 +40,7 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 - L'app Qt est le chemin par défaut ; `venom serve` et `venom hud` restent des outils de développement, ne pas les remettre au centre.
 - Qt/PySide6, HUD `QPainter` : ne pas introduire QtWebEngine. La boucle vocale tourne dans un `QThread` ; l'UI ne reçoit que des signaux Qt. Le timer du HUD est arrêté quand la fenêtre est masquée (20 fps veille, 30 fps actifs) : ne pas ajouter d'animation permanente.
 - Sans tray (ou en offscreen), fermer la fenêtre quitte l'app ; utiliser `VENOM_DESKTOP_AUTOCLOSE_MS` pour les tests. Instance unique par uid via `QLocalServer` : une relance réaffiche l'existante. Journal : `~/.local/share/venom/venom.log`.
+- Panneau droit (`desktop/side.py`) : deux onglets, **README** affiché par défaut et **ROADMAP**. Le README lit `~/.config/venom/README.md` (créé au premier lancement, modifiable, rechargé toutes les 2 s, repli sur le modèle si vide/illisible) ; la feuille de route lit `roadmap.yaml` de la même façon. `window.readme` et `window.roadmap` restent accessibles ; `window.side.select(0|1)` bascule. Le rendu Markdown est minimal (`#`, `##`, `###`, puces, `` `code` ``, `**gras**`).
 - `uv run venom setup` est rejouable et conserve les sections existantes ; il propose l'autostart, télécharge Vosk et la voix Piper dans `~/.local/share/venom/` ; Whisper n'est pas téléchargé par setup, il arrive au premier tour vocal. Les modèles ne sont pas dans le `.deb`.
 - `build_deb.sh` produit `dist/venom` (PyInstaller onedir, ~600 Mo) puis `dist/venom-assistant_<version>_amd64.deb` (~185 Mo). Binaire lié à `amd64` + glibc de la machine de build. La CI ne construit pas le paquet.
 - La version du `.deb` vient de `venom.__version__` : bumper `pyproject.toml` et `src/venom/__init__.py`, puis `uv lock`. Vérifier `bash -n packaging/build_deb.sh` et `desktop-file-validate packaging/*.desktop` après modification.
@@ -67,5 +68,5 @@ Assistant personnel local-first. La CLI, l'app Qt, la voix et le serveur web opt
 
 ## Périmètre
 
-- Fait : desktop Qt (tray, autostart, réglages, setup, feuille de route, conversation continue), voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/applications/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
+- Fait : desktop Qt (tray, autostart, réglages, setup, panneau README + feuille de route, conversation continue), voix Vosk/Whisper/Piper, HUD natif + web optionnel, outils système/fichiers/applications/mémoire/web/HA, e-mail IMAP/SMTP, agenda ICS/CalDAV en lecture, `.deb`.
 - Pas encore : streaming/barge-in, pièces jointes e-mail, CalDAV en écriture, satellites ESP32. Détails : `docs/DESKTOP_APP.md`, `docs/WAKE_WORD.md`, `SECURITY.md`.

@@ -12,7 +12,7 @@ MVP fonctionnel, pas encore un assistant omniscient.
 
 - **Application desktop native** (Qt/PySide6) : fenêtre, zone de notification,
   démarrage à l'ouverture de session, assistant de configuration terminal et
-  interface **100 % vocale** avec feuille de route.
+  interface **100 % vocale** avec README et feuille de route à droite.
 - **Conversation texte** en CLI, avec historique de session. L'application
   desktop, elle, se pilote uniquement à la voix.
 - **Conversation vocale continue** avec mot de réveil local « Hey Venom »
@@ -22,9 +22,10 @@ MVP fonctionnel, pas encore un assistant omniscient.
 - **HUD circulaire natif** façon interface de science-fiction : anneaux,
   waveform et particules qui réagissent au niveau, à la tonalité et à l'état de
   Venom (écoute, réflexion, parole), sans navigateur ni moteur web.
-- **Feuille de route intégrée** : le panneau droit affiche les tâches
-  Fait / En cours / À faire depuis `~/.config/venom/roadmap.yaml`, rechargé
-  automatiquement quand le fichier change.
+- **Panneau droit à onglets** : le **README** d'utilisation s'affiche par
+  défaut (`~/.config/venom/README.md`, modifiable et rechargé à chaud) ; la
+  feuille de route Fait / En cours / À faire reste à un clic, alimentée par
+  `~/.config/venom/roadmap.yaml`.
 - **Cycle de vie vocal** : « Hey Venom » ouvre la fenêtre, « au revoir » ou
   « mets-toi en veille » la referme et remet Venom en veille, « quitte Venom »
   arrête l'application.
@@ -83,7 +84,7 @@ Le paquet embarque Python, Qt, Whisper, Vosk et Piper : rien à installer à la
 main, hormis les bibliothèques audio système.
 
 ```bash
-sudo apt install ./venom-assistant_0.4.0_amd64.deb
+sudo apt install ./venom-assistant_0.5.0_amd64.deb
 venom setup          # modèle, clé éventuelle, voix, réveil, autostart
 ```
 
@@ -265,9 +266,10 @@ l'app) et anime :
 - des couleurs et vitesses propres aux états `idle`, `wake`, `listening`,
   `transcribing`, `thinking`, `speaking`, `error`.
 
-La feuille de route lit `~/.config/venom/roadmap.yaml` et se recharge toutes
-les deux secondes quand le fichier change : pas besoin de reconstruire le
-paquet pour cocher une tâche.
+Le panneau droit ouvre le **README** d'utilisation (`~/.config/venom/README.md`,
+modifiable, rechargé toutes les deux secondes) ; l'onglet **ROADMAP** lit
+`~/.config/venom/roadmap.yaml` de la même façon. Pas besoin de reconstruire le
+paquet pour modifier l'un ou l'autre.
 
 Cycle de vie :
 
@@ -329,11 +331,12 @@ Structure :
 ```
 src/venom/
   agent/       boucle LLM + prompt
-  desktop/     application Qt, HUD QPainter, feuille de route, réglages, worker vocal
+  desktop/     application Qt, HUD QPainter, README, feuille de route, réglages, worker vocal
   llm/         Ollama, API OpenAI-compatible, presets et clés
   tools/       registre + outils système/fichiers/web/e-mail/HA/agenda
   voice/       audio, STT, TTS, mot de réveil, intentions, boucle
   roadmap.py   modèle de la feuille de route (YAML)
+  readme.py    README par défaut et lecture/écriture du fichier affiché
   events.py    bus d'événements thread-safe vers le HUD web optionnel
   memory/      SQLite + FTS5
   server/      FastAPI, WebSocket /api/events, HUD canvas optionnel
@@ -352,6 +355,8 @@ un fournisseur LLM : implémente `chat()` et retourne `LLMResponse` /
 - [x] Application desktop Qt native, tray, autostart, veille/quitter vocal.
 - [x] Conversation continue après le réveil, sans répéter « Hey Venom ».
 - [x] Interface 100 % vocale et feuille de route rechargée à chaud.
+- [x] Panneau droit à onglets : README d'utilisation modifiable affiché par
+  défaut, feuille de route conservée.
 - [x] Modèle local Ollama ou en ligne (OpenRouter/Groq/OpenAI/custom),
   clés dans le trousseau.
 - [x] Assistant `venom setup` et paquet `.deb` Ubuntu.

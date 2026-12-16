@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 try:
-    from PySide6.QtWidgets import QApplication  # noqa: E402
+    from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 except ImportError as exc:  # bibliothèques Qt système absentes
     pytest.skip(f"Qt indisponible : {exc}", allow_module_level=True)
 
@@ -43,6 +43,7 @@ def test_window_and_roadmap(qapp, tmp_path):
         cfg,
         can_hide=False,
         roadmap_path=tmp_path / "roadmap.yaml",
+        readme_path=tmp_path / "README.md",
     )
     window.show_transcript("Bonjour")
     assert "Bonjour" in window.exchange_label.text()
@@ -55,7 +56,41 @@ def test_window_and_roadmap(qapp, tmp_path):
     assert "Salut" in window.exchange_label.text()
     assert window.notice_label.text() == "Message de test"
     assert window.roadmap.items
+    assert window.readme.text
+    assert window.side.stack.currentIndex() == 0
     assert not venom_icon(64).isNull()
+    window.close()
+
+
+def test_side_panel_shows_readme_and_switches_to_roadmap(qapp, tmp_path):
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "# Mode d'emploi\n\n## Section\n- Utilise `open_target`\n",
+        encoding="utf-8",
+    )
+    window = VenomWindow(
+        Config(),
+        can_hide=False,
+        roadmap_path=tmp_path / "roadmap.yaml",
+        readme_path=readme,
+    )
+    labels = [label.text() for label in window.readme.findChildren(QLabel)]
+    assert any("Mode d'emploi" in text for text in labels)
+    assert any("open_target" in text for text in labels)
+    assert any("SECTION" in text for text in labels)
+    assert window.side.readme_tab.isChecked()
+    assert not window.side.roadmap_tab.isChecked()
+
+    window.side.select(1)
+    assert window.side.stack.currentIndex() == 1
+    assert window.side.roadmap_tab.isChecked()
+    assert not window.side.readme_tab.isChecked()
+
+    window.side.select(0)
+    readme.write_text("# Nouveau titre\n", encoding="utf-8")
+    window.side.refresh()
+    labels = [label.text() for label in window.readme.findChildren(QLabel)]
+    assert any("Nouveau titre" in text for text in labels)
     window.close()
 
 
@@ -64,6 +99,7 @@ def test_hidden_window_can_be_shown_again(qapp, tmp_path):
         Config(),
         can_hide=True,
         roadmap_path=tmp_path / "roadmap.yaml",
+        readme_path=tmp_path / "README.md",
     )
     window.show()
     qapp.processEvents()
@@ -80,6 +116,7 @@ def test_hidden_window_reopens_on_wake_or_transcript_only(qapp, tmp_path):
         Config(),
         can_hide=True,
         roadmap_path=tmp_path / "roadmap.yaml",
+        readme_path=tmp_path / "README.md",
     )
     window.show()
     qapp.processEvents()
